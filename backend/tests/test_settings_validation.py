@@ -47,3 +47,21 @@ def test_rag_top_k_cannot_exceed_the_query_routes_ceiling():
 
 def test_rag_top_k_at_the_ceiling_is_accepted():
     assert Settings(rag_top_k=20).rag_top_k == 20
+
+
+def test_chunk_size_cannot_undo_the_rag_top_k_ceiling():
+    # What reaches the model is roughly rag_top_k * chunk_size characters,
+    # so bounding the chunk count alone bounded nothing: 20 chunks of
+    # 100,000 is a two million character prompt.
+    with pytest.raises(ValidationError):
+        Settings(chunk_size=100_000)
+
+
+def test_the_worst_case_rag_context_is_bounded():
+    s = Settings(chunk_size=4000, chunk_overlap=0, rag_top_k=20)
+
+    assert s.chunk_size * s.rag_top_k <= 80_000
+
+
+def test_a_sensible_chunk_size_is_still_accepted():
+    assert Settings(chunk_size=1500).chunk_size == 1500

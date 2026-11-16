@@ -26,7 +26,13 @@ class Settings(BaseSettings):
     # RAG
     # chunk_size below 1 makes the chunking loop stop advancing, which hangs
     # ingestion rather than failing, so these are bounded here.
-    chunk_size: int = Field(default=500, ge=1)
+    #
+    # The ceiling pairs with rag_top_k: what reaches the model is roughly
+    # rag_top_k * chunk_size characters, so capping the chunk count alone
+    # bounded nothing. 20 chunks of 100,000 is a two million character
+    # prompt. Together they hold the worst case to 80,000, and an embedding
+    # model works well below this anyway.
+    chunk_size: int = Field(default=500, ge=1, le=4000)
     chunk_overlap: int = Field(default=50, ge=0)
     # The same ceiling QueryRequest.top_k carries. A RAG chat reads this
     # setting rather than that field, so without it the chat path had no
