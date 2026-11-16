@@ -195,13 +195,16 @@ class SimpleVectorStore:
 
     def delete_collection(self, name: str) -> bool:
         with self._lock:
-            if name in self.collections:
-                del self.collections[name]
-                path = self._collection_path(name)
-                if path.exists():
-                    path.unlink()
-                return True
-            return False
+            if name not in self.collections:
+                return False
+            del self.collections[name]
+            path = self._collection_path(name)
+            path.unlink(missing_ok=True)
+            # A save interrupted part way leaves one of these beside the
+            # collection. Nothing loads it, since _load_all globs *.json, so
+            # it would have sat in the store directory for good.
+            path.with_suffix(".json.tmp").unlink(missing_ok=True)
+            return True
 
 
 # ── Text helpers ─────────────────────────────────────────────────────────────

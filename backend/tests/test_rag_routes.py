@@ -396,3 +396,59 @@ def test_a_misspelled_field_is_rejected_rather_than_ignored(store):
     )
 
     assert response.status_code == 422
+
+
+def test_deleting_a_collection_removes_it_everywhere(store):
+    # The only destructive endpoint, and only its 404 was covered.
+    service = store()
+    chunks(service, "docs", [1.0], [1.0])
+
+    response = client.delete("/rag/collections/docs")
+
+    assert response.status_code == 200
+    assert "docs" not in service.store.collections
+    assert not (service.store.persist_dir / "docs.json").exists()
+    assert client.get("/rag/collections").json()["collections"] == []
+
+
+def test_a_deleted_collection_stays_gone_after_a_restart(store):
+    from services.rag_service import SimpleVectorStore
+
+    service = store()
+    chunks(service, "docs", [1.0])
+
+    client.delete("/rag/collections/docs")
+
+    reopened = SimpleVectorStore(str(service.store.persist_dir))
+    assert "docs" not in reopened.collections
+
+
+def test_deleting_takes_the_name_the_collection_was_created_with(store):
+    service = store()
+    chunks(service, "my_docs", [1.0])
+
+    response = client.delete("/rag/collections/my docs")
+
+    assert response.status_code == 200
+    assert "my_docs" not in service.store.collections
+
+
+def test_deleting_clears_a_temporary_file_left_by_an_interrupted_save(store):
+    service = store()
+    chunks(service, "docs", [1.0])
+    leftover = service.store.persist_dir / "docs.json.tmp"
+    leftover.write_text("half written")
+
+    client.delete("/rag/collections/docs")
+
+    assert not leftover.exists()
+
+
+def test_deleting_one_collection_leaves_the_others(store):
+    service = store()
+    chunks(service, "keep", [1.0])
+    chunks(service, "drop", [1.0])
+
+    client.delete("/rag/collections/drop")
+
+    assert list(service.store.collections) == ["keep"]
