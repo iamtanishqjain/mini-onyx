@@ -278,3 +278,54 @@ def test_an_unknown_field_is_rejected_rather_than_quietly_ignored():
     )
 
     assert response.status_code == 422
+
+
+def rag_client(monkeypatch, chunks):
+    from app.routers import chat
+
+    async def build_context(query_text, collection_name, top_k):
+        if not chunks:
+            return "", []
+        return "context", chunks
+
+    async def stream(messages, model=None):
+        yield "answer"
+
+    monkeypatch.setattr(chat.rag_service, "build_context", build_context)
+    monkeypatch.setattr(chat.ollama_service, "chat_stream", stream)
+
+
+def test_retrieval_that_found_nothing_still_says_so(monkeypatch):
+    # With no sources event the caller could not tell this apart from a chat
+    # that never asked for RAG at all.
+    rag_client(monkeypatch, [])
+
+    response = client.post(
+        "/chat/stream",
+        json={
+            "messages": [{"role": "user", "content": "hi"}],
+            "use_rag": True,
+            "collection_name": "docs",
+        },
+    )
+
+    events = [json.loads(e) for e in sse_events(response.text)]
+    sources = [e for e in events if e["type"] == "sources"]
+    assert sources, [e["type"] for e in events]
+    assert sources[0]["sources"] == []
+
+
+def test_a_chat_without_rag_sends_no_sources_event(monkeypatch):
+    from app.routers import chat
+
+    async def stream(messages, model=None):
+        yield "answer"
+
+    monkeypatch.setattr(chat.ollama_service, "chat_stream", stream)
+
+    response = client.post(
+        "/chat/stream", json={"messages": [{"role": "user", "content": "hi"}]}
+    )
+
+    events = [json.loads(e) for e in sse_events(response.text)]
+    assert not [e for e in events if e["type"] == "sources"]

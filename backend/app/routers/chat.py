@@ -83,8 +83,11 @@ async def chat_stream(request: ChatRequest):
 
     # ── Stream ────────────────────────────────────────────────────────────
     async def event_generator():
-        # First, send the source chunks so the UI can show citations
-        if source_chunks:
+        # Sent whenever retrieval ran, empty list included. Sending it only
+        # when something was found made a search that matched nothing look
+        # exactly like a chat with RAG switched off, so the reply arrived
+        # ungrounded with no way for the caller to know why.
+        if request.use_rag:
             sources_payload = json.dumps({
                 "type": "sources",
                 "sources": [
