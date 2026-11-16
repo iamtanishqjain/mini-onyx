@@ -238,12 +238,52 @@ def parse_pdf(file_bytes: bytes) -> str:
     return "\n\n".join(p.extract_text() or "" for p in reader.pages)
 
 
+def _docx_cell_text(cell) -> str:
+    """A cell's text, including any table nested inside it.
+
+    cell.text covers only the cell's own paragraphs, so a table within a
+    table went the same way whole tables used to. The nested one is
+    flattened into this cell rather than kept as its own grid: the content
+    is what retrieval needs, and the shape does not survive chunking anyway.
+    """
+    parts = [p.text.strip() for p in cell.paragraphs if p.text.strip()]
+    for nested in cell.tables:
+        parts.extend(_docx_cell_text(c) for row in nested.rows for c in row.cells)
+    return " ".join(part for part in parts if part)
+
+
 def parse_docx(file_bytes: bytes) -> str:
+    """Read a .docx, tables included, in the order the document lays them out.
+
+    doc.paragraphs yields only top level body paragraphs, never the ones
+    inside table cells, so every table was dropped without a word: the
+    figures in a report, the fields of a form. Walking the body elements
+    keeps tables where they belong relative to the surrounding text.
+    """
     import io
 
     from docx import Document
+    from docx.oxml.ns import qn
+    from docx.table import Table
+    from docx.text.paragraph import Paragraph
+
     doc = Document(io.BytesIO(file_bytes))
-    return "\n\n".join(p.text for p in doc.paragraphs if p.text.strip())
+    blocks = []
+    for child in doc.element.body.iterchildren():
+        if child.tag == qn("w:p"):
+            text = Paragraph(child, doc).text.strip()
+            if text:
+                blocks.append(text)
+        elif child.tag == qn("w:tbl"):
+            # Tab separated, so a cell stays on the line of its own row.
+            rows = [
+                "\t".join(_docx_cell_text(cell) for cell in row.cells)
+                for row in Table(child, doc).rows
+            ]
+            kept = [row for row in rows if row.strip()]
+            if kept:
+                blocks.append("\n".join(kept))
+    return "\n\n".join(blocks)
 
 
 # UTF-32's marks start with UTF-16's, so they have to be tested first.
