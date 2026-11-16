@@ -67,12 +67,25 @@ class SimpleVectorStore:
         for f in self.persist_dir.glob("*.json"):
             try:
                 with open(f) as fp:
-                    self.collections[f.stem] = json.load(fp)
+                    loaded = json.load(fp)
             except (json.JSONDecodeError, OSError) as e:
                 # The store is built at import time, so raising here stops the
                 # whole app from starting. One damaged collection should cost
                 # that collection, not the service.
                 logger.warning("Skipping unreadable collection %s: %s", f.name, e)
+                continue
+
+            # Parsing was the only check, so a file holding valid JSON of the
+            # wrong shape loaded happily and then broke whatever touched it:
+            # listing the collections raised AttributeError on a string or a
+            # null where a chunk was expected, and answered 500.
+            if not isinstance(loaded, list) or not all(isinstance(c, dict) for c in loaded):
+                logger.warning(
+                    "Skipping collection %s: expected a list of chunks", f.name
+                )
+                continue
+
+            self.collections[f.stem] = loaded
 
     def _save(self, name: str):
         # Write beside the target and rename, so an interrupted save leaves the

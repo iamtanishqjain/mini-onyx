@@ -350,3 +350,27 @@ def test_removing_a_source_survives_a_chunk_with_no_metadata(tmp_path):
     # It names no source, so it is not the one being removed and stays put.
     assert store.remove_source("docs", "a.txt") == 0
     assert len(store.collections["docs"]) == 1
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        pytest.param({"not": "a list"}, id="a JSON object"),
+        pytest.param(["alpha", "beta"], id="a list of strings"),
+        pytest.param([None], id="a list of nulls"),
+        pytest.param(42, id="a bare number"),
+    ],
+)
+def test_a_collection_of_the_wrong_shape_is_skipped(tmp_path, payload):
+    # Parsing was the only check, so these loaded and then broke whatever
+    # touched them: listing answered 500 on a string where a chunk belonged.
+    (tmp_path / "docs.json").write_text(json.dumps(payload))
+    (tmp_path / "good.json").write_text(
+        json.dumps([{"id": "1", "embedding": [1.0], "document": "hi", "metadata": {}}])
+    )
+
+    store = SimpleVectorStore(str(tmp_path))
+
+    assert "docs" not in store.collections
+    assert "good" in store.collections
+    assert [c["name"] for c in store.list_collections()] == ["good"]
