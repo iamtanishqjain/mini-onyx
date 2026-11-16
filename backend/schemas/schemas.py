@@ -14,6 +14,15 @@ class StrictModel(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
+# A retrieved passage. Shared by the RAG responses and by a chat that used
+# RAG, so it is defined ahead of both.
+class DocumentChunk(BaseModel):
+    id: str
+    content: str
+    metadata: dict
+    score: float | None = None
+
+
 # ── Chat ────────────────────────────────────────────────────────────────────
 
 class MessageRole(str, Enum):
@@ -59,16 +68,13 @@ class ChatRequest(StrictModel):
 class ChatResponse(BaseModel):
     role: str = "assistant"
     content: str
+    # The streaming endpoint sends these as a sources event. This one
+    # returned the answer alone, so a RAG chat through it came back with no
+    # way to see what it had been grounded on.
+    sources: list[DocumentChunk] = []
 
 
 # ── RAG ─────────────────────────────────────────────────────────────────────
-
-class DocumentChunk(BaseModel):
-    id: str
-    content: str
-    metadata: dict
-    score: float | None = None
-
 
 class IngestResponse(BaseModel):
     collection_name: str

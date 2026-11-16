@@ -133,10 +133,10 @@ async def chat(request: ChatRequest):
     Non-streaming chat (returns full response at once).
     Good for testing via Swagger UI.
     """
-    messages, _ = await prepare_messages(request)
+    messages, source_chunks = await prepare_messages(request)
 
     try:
         content = await ollama_service.chat(messages=messages, model=request.model)
-        return ChatResponse(content=content)
+        return ChatResponse(content=content, sources=source_chunks)
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Ollama error: {e}") from e

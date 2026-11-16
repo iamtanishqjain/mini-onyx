@@ -101,7 +101,7 @@ def test_the_non_streaming_endpoint_returns_the_assistant_reply(monkeypatch):
         "/chat/", json={"messages": [{"role": "user", "content": "hi"}]}
     ).json()
 
-    assert body == {"role": "assistant", "content": "Hello there"}
+    assert body == {"role": "assistant", "content": "Hello there", "sources": []}
 
 
 def test_the_requested_model_overrides_the_default(monkeypatch):
@@ -329,3 +329,36 @@ def test_a_chat_without_rag_sends_no_sources_event(monkeypatch):
 
     events = [json.loads(e) for e in sse_events(response.text)]
     assert not [e for e in events if e["type"] == "sources"]
+
+
+def test_the_non_streaming_endpoint_returns_what_it_retrieved(monkeypatch):
+    # It answered with the reply alone, so a RAG chat through this endpoint
+    # gave no way to see what the answer had been grounded on.
+    from app.routers import chat
+    from schemas.schemas import DocumentChunk
+
+    found = [
+        DocumentChunk(id="1", content="a passage", metadata={"source": "a.txt"}, score=0.9)
+    ]
+
+    async def build_context(query_text, collection_name, top_k):
+        return "context", found
+
+    async def reply(messages, model=None):
+        return "grounded answer"
+
+    monkeypatch.setattr(chat.rag_service, "build_context", build_context)
+    monkeypatch.setattr(chat.ollama_service, "chat", reply)
+
+    body = client.post(
+        "/chat/",
+        json={
+            "messages": [{"role": "user", "content": "hi"}],
+            "use_rag": True,
+            "collection_name": "docs",
+        },
+    ).json()
+
+    assert body["content"] == "grounded answer"
+    assert [s["metadata"]["source"] for s in body["sources"]] == ["a.txt"]
+    assert body["sources"][0]["score"] == 0.9
