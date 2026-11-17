@@ -7,5 +7,14 @@
 **/.env
 **/chroma_db
 **/.pytest_cache
+**/.ruff_cache
+**/.coverage
 **/tests
-*.md
+**/*.md
+
+# Development only. requirements.txt stays: the Dockerfile copies it on its
+# own first, to keep the dependency layer cached.
+**/requirements-dev.txt
+**/pytest.ini
+**/ruff.toml
+**/start.sh

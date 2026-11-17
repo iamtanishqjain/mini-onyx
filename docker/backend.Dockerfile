@@ -1,4 +1,5 @@
-FROM python:3.11-slim
+# 3.12 is one of the two versions CI runs the tests on. 3.11 was neither.
+FROM python:3.12-slim
 
 # Fail fast and keep logs unbuffered so docker logs shows output immediately.
 ENV PYTHONDONTWRITEBYTECODE=1 \
