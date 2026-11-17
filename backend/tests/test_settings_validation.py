@@ -65,3 +65,17 @@ def test_the_worst_case_rag_context_is_bounded():
 
 def test_a_sensible_chunk_size_is_still_accepted():
     assert Settings(chunk_size=1500).chunk_size == 1500
+
+
+def test_every_setting_appears_in_the_example_env():
+    # start.sh copies .env.example to .env on a first run, so a setting
+    # missing from it is one nobody discovers. EMBED_CONCURRENCY was.
+    import pathlib
+    import re
+
+    example = (pathlib.Path(__file__).parent.parent / ".env.example").read_text()
+    documented = set(re.findall(r"^([A-Z_]+)=", example, re.MULTILINE))
+    actual = {name.upper() for name in Settings.model_fields}
+
+    assert actual - documented == set(), "settings missing from .env.example"
+    assert documented - actual == set(), ".env.example names settings that do not exist"

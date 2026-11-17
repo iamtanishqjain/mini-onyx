@@ -73,7 +73,7 @@ The project is inspired by [Onyx](https://github.com/onyx-dot-app/onyx) and buil
 | Layer | Technology | Purpose |
 |---|---|---|
 | Frontend | Next.js 14, TypeScript, Tailwind CSS | Planned, not in this repository yet |
-| Backend | Python 3.11, FastAPI | Async API, SSE streaming, request routing |
+| Backend | Python 3.10+, FastAPI | Async API, SSE streaming, request routing |
 | LLM | Ollama (llama3, mistral, phi3) | Local inference, no external API |
 | Embeddings | nomic-embed-text via Ollama | Semantic vector generation |
 | Vector Store | Pure Python + JSON | Cosine similarity search, zero native deps |
@@ -136,7 +136,7 @@ The API is then at `http://localhost:8000`, with interactive docs at `http://loc
 
 ### Manual Setup
 
-Requires Python 3.11 and [Ollama](https://ollama.ai).
+Requires Python 3.10 or newer and [Ollama](https://ollama.ai).
 
 ```bash
 # Pull required models
@@ -221,10 +221,16 @@ CORS_ORIGINS=["http://localhost:3000","http://127.0.0.1:3000"]
 # Largest document /rag/ingest will accept
 MAX_UPLOAD_MB=25
 
-# CHUNK_OVERLAP has to be smaller than CHUNK_SIZE
+# CHUNK_OVERLAP has to be smaller than CHUNK_SIZE. CHUNK_SIZE and RAG_TOP_K
+# multiply into the prompt a chat is grounded on, so both are capped:
+# CHUNK_SIZE up to 4000, RAG_TOP_K up to 20.
 CHUNK_SIZE=500
 CHUNK_OVERLAP=50
 RAG_TOP_K=5
+
+# How many chunks of one document are embedded at a time. Ollama has no
+# batch endpoint, so this is per document, not per process.
+EMBED_CONCURRENCY=4
 ```
 
 These are checked when the app starts, so a bad value fails straight away with a message naming the setting instead of turning up later as strange behaviour.
@@ -239,7 +245,7 @@ pip install -r requirements-dev.txt
 pytest
 ```
 
-The suite covers document chunking, collection-name handling, system prompt selection, upload validation and the health endpoint. It runs on every push and pull request against Python 3.10 and 3.12.
+The suite covers document parsing, including .docx tables and byte order marks, chunking, collection-name handling, the vector store's durability, system prompt selection, upload validation, CORS, the health and model endpoints, and the whole upload-to-chat flow over HTTP. It runs on every push and pull request against Python 3.10 and 3.12.
 
 ---
 
