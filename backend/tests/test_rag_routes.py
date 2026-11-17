@@ -452,3 +452,40 @@ def test_deleting_one_collection_leaves_the_others(store):
     client.delete("/rag/collections/drop")
 
     assert list(service.store.collections) == ["keep"]
+
+
+def blank_pdf(pages=3):
+    import io
+
+    from pypdf import PdfWriter
+
+    writer = PdfWriter()
+    for _ in range(pages):
+        writer.add_blank_page(width=200, height=200)
+    buf = io.BytesIO()
+    writer.write(buf)
+    return buf.getvalue()
+
+
+def test_a_scanned_pdf_says_it_needs_ocr():
+    # A PDF of page images reads as perfectly valid to whoever uploaded it,
+    # and the old message named neither the file nor the reason.
+    response = client.post(
+        "/rag/ingest", files={"file": ("scan.pdf", blank_pdf(), "application/pdf")}
+    )
+
+    assert response.status_code == 422
+    detail = response.json()["detail"]
+    assert "scan.pdf" in detail
+    assert "OCR" in detail
+
+
+def test_an_empty_text_file_names_the_file_without_the_pdf_hint():
+    response = client.post(
+        "/rag/ingest", files={"file": ("blank.txt", b"   \n  ", "text/plain")}
+    )
+
+    assert response.status_code == 422
+    detail = response.json()["detail"]
+    assert "blank.txt" in detail
+    assert "OCR" not in detail

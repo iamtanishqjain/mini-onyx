@@ -337,11 +337,24 @@ def parse_file(filename: str, file_bytes: bytes) -> str:
 
     parser = {".pdf": parse_pdf, ".docx": parse_docx}.get(ext, parse_txt)
     try:
-        return parser(file_bytes)
+        text = parser(file_bytes)
     except Exception as e:
         # A file the reader cannot open is a bad upload, not a server fault.
         # Raised as ValueError so the route answers 422 rather than 500.
         raise ValueError(f"Could not read '{filename}': {e}") from e
+
+    # The caller used to be told only "Could not extract text from document.",
+    # which names neither the file nor the reason. A PDF of scanned pages is
+    # the common case and reads as perfectly valid to whoever uploaded it.
+    if not text.strip():
+        hint = (
+            " A PDF holding only page images, which is what a scan produces,"
+            " has to go through OCR before it can be indexed."
+            if ext == ".pdf"
+            else ""
+        )
+        raise ValueError(f"No text could be read from '{filename}'.{hint}")
+    return text
 
 
 # ── RAG Service ───────────────────────────────────────────────────────────────
@@ -369,9 +382,9 @@ class RAGService:
 
     async def ingest_document(self, filename, file_bytes, collection_name) -> tuple[str, int]:
         collection_name = sanitize_collection_name(collection_name)
+        # parse_file owns the empty case now, since it knows the file name and
+        # what kind of file it is, and can say which.
         raw_text = parse_file(filename, file_bytes)
-        if not raw_text.strip():
-            raise ValueError("Could not extract text from document.")
         chunks = split_text(raw_text, settings.chunk_size, settings.chunk_overlap)
         embeddings = await ollama_service.embed_batch(chunks)
         # Re-uploading a file replaces its chunks. Appending them left the old
