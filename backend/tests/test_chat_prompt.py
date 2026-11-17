@@ -43,7 +43,7 @@ async def test_only_one_system_message_is_ever_sent():
 
 
 @pytest.mark.asyncio
-async def test_rag_context_replaces_the_caller_prompt(monkeypatch):
+async def test_rag_context_joins_the_caller_prompt_rather_than_replacing_it(monkeypatch):
     from app.routers import chat
 
     async def build_context(query_text, collection_name, top_k):
@@ -62,4 +62,91 @@ async def test_rag_context_replaces_the_caller_prompt(monkeypatch):
 
     messages, _ = await prepare_messages(req)
 
+    # Both, not one or the other: the instruction used to vanish the moment
+    # retrieval matched, so it applied only when the search found nothing.
     assert "the answer is 42" in messages[0]["content"]
+    assert "Answer only in French." in messages[0]["content"]
+
+
+@pytest.mark.asyncio
+async def test_rag_without_a_caller_prompt_sends_only_the_grounding_one(monkeypatch):
+    from app.routers import chat
+
+    async def build_context(query_text, collection_name, top_k):
+        return "[Source 1: a.txt]\nthe answer is 42", []
+
+    monkeypatch.setattr(chat.rag_service, "build_context", build_context)
+
+    req = request_with(
+        [{"role": MessageRole.user, "content": "What is the answer?"}],
+        use_rag=True,
+        collection_name="docs",
+    )
+
+    messages, _ = await prepare_messages(req)
+
+    assert "the answer is 42" in messages[0]["content"]
+    assert DEFAULT_SYSTEM_PROMPT not in messages[0]["content"]
+
+
+@pytest.mark.asyncio
+async def test_the_caller_prompt_comes_last_so_the_model_weighs_it(monkeypatch):
+    from app.routers import chat
+
+    async def build_context(query_text, collection_name, top_k):
+        return "retrieved passage", []
+
+    monkeypatch.setattr(chat.rag_service, "build_context", build_context)
+
+    req = request_with(
+        [
+            {"role": MessageRole.system, "content": "Answer only in French."},
+            {"role": MessageRole.user, "content": "What is the answer?"},
+        ],
+        use_rag=True,
+        collection_name="docs",
+    )
+
+    messages, _ = await prepare_messages(req)
+    content = messages[0]["content"]
+
+    assert content.index("retrieved passage") < content.index("Answer only in French.")
+    assert [m["role"] for m in messages].count("system") == 1
+
+
+@pytest.mark.asyncio
+async def test_a_whitespace_only_system_prompt_falls_back_to_the_default():
+    # It used to be sent to the model verbatim, so the default was replaced
+    # by a prompt that says nothing.
+    req = request_with([
+        {"role": MessageRole.system, "content": "   "},
+        {"role": MessageRole.user, "content": "Hello"},
+    ])
+
+    messages, _ = await prepare_messages(req)
+
+    assert messages[0]["content"] == DEFAULT_SYSTEM_PROMPT
+    assert [m["role"] for m in messages].count("system") == 1
+
+
+@pytest.mark.asyncio
+async def test_a_whitespace_only_system_prompt_is_not_appended_to_the_context(monkeypatch):
+    from app.routers import chat
+
+    async def build_context(query_text, collection_name, top_k):
+        return "retrieved passage", []
+
+    monkeypatch.setattr(chat.rag_service, "build_context", build_context)
+
+    req = request_with(
+        [
+            {"role": MessageRole.system, "content": "  \n "},
+            {"role": MessageRole.user, "content": "Hello"},
+        ],
+        use_rag=True,
+        collection_name="docs",
+    )
+
+    messages, _ = await prepare_messages(req)
+
+    assert messages[0]["content"] == messages[0]["content"].rstrip()

@@ -33,7 +33,15 @@ async def prepare_messages(request: ChatRequest):
     in which case the grounding prompt has to take its place.
     """
     messages = [{"role": m.role.value, "content": m.content} for m in request.messages]
-    caller_system = messages[0]["content"] if messages and messages[0]["role"] == "system" else None
+    # Stripped, so a system turn of only whitespace counts as none rather than
+    # replacing the default with a prompt that says nothing. None still means
+    # the caller sent no system turn at all, which decides whether one is
+    # inserted below or the existing one is rewritten.
+    caller_system = (
+        messages[0]["content"].strip()
+        if messages and messages[0]["role"] == "system"
+        else None
+    )
 
     context, source_chunks = "", []
     if request.use_rag and request.collection_name:
@@ -58,11 +66,16 @@ async def prepare_messages(request: ChatRequest):
                 # bare 500 with nothing saying what to change.
                 raise HTTPException(status_code=422, detail=str(e)) from e
 
-    system_content = (
-        RAG_SYSTEM_PROMPT.format(context=context)
-        if context
-        else caller_system or DEFAULT_SYSTEM_PROMPT
-    )
+    if context:
+        system_content = RAG_SYSTEM_PROMPT.format(context=context)
+        if caller_system:
+            # The grounding prompt used to take the caller's place outright,
+            # so an instruction like "answer only in French" held or not
+            # depending on whether the search happened to match something.
+            # Appended last, where a model weighs it most.
+            system_content = f"{system_content}\n\n{caller_system}"
+    else:
+        system_content = caller_system or DEFAULT_SYSTEM_PROMPT
 
     if caller_system is not None:
         messages[0]["content"] = system_content
