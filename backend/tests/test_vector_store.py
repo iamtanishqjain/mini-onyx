@@ -374,3 +374,25 @@ def test_a_collection_of_the_wrong_shape_is_skipped(tmp_path, payload):
     assert "docs" not in store.collections
     assert "good" in store.collections
     assert [c["name"] for c in store.list_collections()] == ["good"]
+
+
+def test_an_unusable_store_directory_names_the_setting(tmp_path):
+    # The store is built while the module is imported, so this stops the app
+    # before it serves anything. The bare OSError said neither which setting
+    # was at fault nor what was wrong with it.
+    blocker = tmp_path / "store"
+    blocker.write_text("a file sitting where the directory should be")
+
+    with pytest.raises(RuntimeError, match="CHROMA_PERSIST_DIR"):
+        SimpleVectorStore(str(blocker))
+
+
+def test_the_failure_keeps_the_underlying_reason(tmp_path):
+    blocker = tmp_path / "store"
+    blocker.write_text("a file")
+
+    with pytest.raises(RuntimeError) as raised:
+        SimpleVectorStore(str(blocker))
+
+    assert isinstance(raised.value.__cause__, OSError)
+    assert str(blocker) in str(raised.value)

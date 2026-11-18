@@ -52,7 +52,17 @@ class SimpleVectorStore:
 
     def __init__(self, persist_dir: str):
         self.persist_dir = Path(persist_dir)
-        self.persist_dir.mkdir(parents=True, exist_ok=True)
+        try:
+            self.persist_dir.mkdir(parents=True, exist_ok=True)
+        except OSError as e:
+            # The store is built while the module is imported, so this stops
+            # the app before it serves anything. The bare OSError named
+            # neither the setting nor what was wrong with it, which is the
+            # trap CORS_ORIGINS used to set.
+            raise RuntimeError(
+                f"CHROMA_PERSIST_DIR ({self.persist_dir}) cannot be used as the "
+                f"store directory: {e}"
+            ) from e
         self.collections: dict = {}
         # Writes run off the event loop thread, so they are serialized here.
         # Readers need no lock: a write publishes by rebinding the collection,
