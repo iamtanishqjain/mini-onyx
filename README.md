@@ -221,7 +221,8 @@ CORS_ORIGINS=["http://localhost:3000","http://127.0.0.1:3000"]
 # Largest document /rag/ingest will accept
 MAX_UPLOAD_MB=25
 
-# CHUNK_OVERLAP has to be smaller than CHUNK_SIZE. CHUNK_SIZE and RAG_TOP_K
+# CHUNK_OVERLAP can be at most half of CHUNK_SIZE: chunking steps forward by
+# the difference, so a larger overlap barely advances. CHUNK_SIZE and RAG_TOP_K
 # multiply into the prompt a chat is grounded on, so both are capped:
 # CHUNK_SIZE up to 4000, RAG_TOP_K up to 20.
 CHUNK_SIZE=500

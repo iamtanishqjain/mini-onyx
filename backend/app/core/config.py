@@ -45,11 +45,16 @@ class Settings(BaseSettings):
     embed_concurrency: int = Field(default=4, ge=1, le=32)
 
     @model_validator(mode="after")
-    def _overlap_fits_in_a_chunk(self):
-        if self.chunk_overlap >= self.chunk_size:
+    def _overlap_leaves_room_to_advance(self):
+        # Half, not merely smaller. Chunking steps forward by
+        # chunk_size - chunk_overlap, so an overlap just under the chunk size
+        # advances a few characters at a time: 499 against 500 turned a
+        # 10,000 character document into 9,999 chunks, each one its own embed
+        # call and its own stored vector. Half keeps that to about 40.
+        if self.chunk_overlap > self.chunk_size // 2:
             raise ValueError(
-                f"CHUNK_OVERLAP ({self.chunk_overlap}) must be smaller than "
-                f"CHUNK_SIZE ({self.chunk_size})"
+                f"CHUNK_OVERLAP ({self.chunk_overlap}) must be at most half of "
+                f"CHUNK_SIZE ({self.chunk_size}), or chunking barely advances"
             )
         return self
 

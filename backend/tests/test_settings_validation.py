@@ -79,3 +79,29 @@ def test_every_setting_appears_in_the_example_env():
 
     assert actual - documented == set(), "settings missing from .env.example"
     assert documented - actual == set(), ".env.example names settings that do not exist"
+
+
+def test_an_overlap_above_half_the_chunk_is_rejected():
+    # Chunking steps forward by chunk_size - chunk_overlap. At 499 against
+    # 500 that is one character a time: a 10,000 character document became
+    # 9,999 chunks, each its own embed call and stored vector.
+    with pytest.raises(ValidationError):
+        Settings(chunk_size=500, chunk_overlap=499)
+
+    with pytest.raises(ValidationError):
+        Settings(chunk_size=500, chunk_overlap=251)
+
+
+def test_an_overlap_of_exactly_half_is_accepted():
+    assert Settings(chunk_size=500, chunk_overlap=250).chunk_overlap == 250
+
+
+def test_the_accepted_overlap_keeps_the_chunk_count_sane():
+    from services.rag_service import split_text
+
+    settings = Settings(chunk_size=500, chunk_overlap=250)
+    document = "word " * 2000  # 10,000 characters
+
+    chunks = split_text(document, settings.chunk_size, settings.chunk_overlap)
+
+    assert len(chunks) < 60, f"{len(chunks)} chunks for {len(document)} characters"
