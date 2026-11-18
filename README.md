@@ -218,7 +218,8 @@ CHROMA_PERSIST_DIR=./chroma_db
 # comma-separated list such as http://localhost:3000,http://127.0.0.1:3000
 CORS_ORIGINS=["http://localhost:3000","http://127.0.0.1:3000"]
 
-# Largest document /rag/ingest will accept
+# Largest document /rag/ingest will accept, up to 200. The body is held
+# in memory to be parsed, so this is the floor on what one request costs.
 MAX_UPLOAD_MB=25
 
 # CHUNK_OVERLAP can be at most half of CHUNK_SIZE: chunking steps forward by

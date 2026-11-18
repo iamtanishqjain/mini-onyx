@@ -105,3 +105,14 @@ def test_the_accepted_overlap_keeps_the_chunk_count_sane():
     chunks = split_text(document, settings.chunk_size, settings.chunk_overlap)
 
     assert len(chunks) < 60, f"{len(chunks)} chunks for {len(document)} characters"
+
+
+def test_max_upload_mb_has_a_ceiling_of_its_own():
+    # The cap exists to bound what one request allocates, so leaving the cap
+    # itself unbounded capped nothing: 100000 put the limit at 105 GB.
+    with pytest.raises(ValidationError):
+        Settings(max_upload_mb=100_000)
+
+
+def test_a_large_but_workable_upload_limit_is_accepted():
+    assert Settings(max_upload_mb=200).max_upload_mb == 200

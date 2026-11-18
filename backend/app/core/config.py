@@ -21,7 +21,11 @@ class Settings(BaseSettings):
     cors_origins: str = '["http://localhost:3000","http://127.0.0.1:3000"]'
 
     # Uploads
-    max_upload_mb: int = Field(default=25, ge=1)
+    # The body is held in memory to be parsed, along with the text pulled out
+    # of it and the chunks and vectors that follow, so this is the floor on
+    # what one request can cost. Unbounded it capped nothing: at 100000 the
+    # limit stood at 105 GB, which no upload reaches before the process dies.
+    max_upload_mb: int = Field(default=25, ge=1, le=200)
 
     # RAG
     # chunk_size below 1 makes the chunking loop stop advancing, which hangs
