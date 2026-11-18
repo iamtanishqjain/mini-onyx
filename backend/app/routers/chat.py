@@ -4,6 +4,7 @@ from fastapi import APIRouter, HTTPException
 from fastapi.responses import StreamingResponse
 
 from app.core.config import settings
+from app.core.openapi import unprocessable
 from schemas.schemas import ChatRequest, ChatResponse
 from services.ollama_service import ollama_service
 from services.rag_service import (
@@ -85,7 +86,18 @@ async def prepare_messages(request: ChatRequest):
     return messages, source_chunks
 
 
-@router.post("/stream")
+@router.post(
+    "/stream",
+    response_class=StreamingResponse,
+    responses={
+        200: {
+            "description": "Server-sent events: sources when RAG ran, then token, then done.",
+            "content": {"text/event-stream": {}},
+        },
+        404: {"description": "No such collection."},
+        422: unprocessable("The collection was built by a different embedding model."),
+    },
+)
 async def chat_stream(request: ChatRequest):
     """
     Streaming chat endpoint.
@@ -140,7 +152,15 @@ async def chat_stream(request: ChatRequest):
     )
 
 
-@router.post("/", response_model=ChatResponse)
+@router.post(
+    "/",
+    response_model=ChatResponse,
+    responses={
+        404: {"description": "No such collection."},
+        422: unprocessable("The collection was built by a different embedding model."),
+        500: {"description": "The model call failed."},
+    },
+)
 async def chat(request: ChatRequest):
     """
     Non-streaming chat (returns full response at once).

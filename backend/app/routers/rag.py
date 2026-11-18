@@ -2,6 +2,7 @@
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 
 from app.core.config import settings
+from app.core.openapi import unprocessable
 from schemas.schemas import (
     CollectionInfo,
     CollectionsResponse,
@@ -20,7 +21,16 @@ from services.rag_service import (
 router = APIRouter(prefix="/rag", tags=["rag"])
 
 
-@router.post("/ingest", response_model=IngestResponse)
+@router.post(
+    "/ingest",
+    response_model=IngestResponse,
+    responses={
+        400: {"description": "Unsupported file type, or an empty upload."},
+        413: {"description": "Larger than MAX_UPLOAD_MB."},
+        422: unprocessable("The file could not be read, or held no text."),
+        500: {"description": "Embedding or storing the document failed."},
+    },
+)
 async def ingest_document(
     file: UploadFile = File(...),
     collection_name: str = Form(default="default"),
@@ -81,7 +91,15 @@ async def ingest_document(
     )
 
 
-@router.post("/query", response_model=QueryResponse)
+@router.post(
+    "/query",
+    response_model=QueryResponse,
+    responses={
+        404: {"description": "No such collection."},
+        422: unprocessable("The collection was built by a different embedding model."),
+        500: {"description": "The search failed."},
+    },
+)
 async def query_documents(request: QueryRequest):
     """
     Search a collection for chunks relevant to a query.
@@ -106,7 +124,11 @@ async def query_documents(request: QueryRequest):
     return QueryResponse(query=request.query, results=chunks)
 
 
-@router.get("/collections", response_model=CollectionsResponse)
+@router.get(
+    "/collections",
+    response_model=CollectionsResponse,
+    responses={500: {"description": "The collections could not be read."}},
+)
 async def list_collections():
     """List all collections with document counts."""
     try:
@@ -118,7 +140,10 @@ async def list_collections():
         raise HTTPException(status_code=500, detail=str(e)) from e
 
 
-@router.delete("/collections/{collection_name}")
+@router.delete(
+    "/collections/{collection_name}",
+    responses={404: {"description": "No such collection."}},
+)
 async def delete_collection(collection_name: str):
     """Delete a collection and all its documents."""
     success = await rag_service.delete_collection(collection_name)

@@ -23,7 +23,14 @@ def _model_info(entry: dict) -> ModelInfo:
     )
 
 
-@router.get("/", response_model=ModelsResponse)
+@router.get(
+    "/",
+    response_model=ModelsResponse,
+    responses={
+        502: {"description": "Ollama answered, but with an error or something unreadable."},
+        503: {"description": "Ollama could not be reached."},
+    },
+)
 async def list_models():
     """List all models available in Ollama."""
     # Reading the reply used to sit in the same try as the call, so a listing
