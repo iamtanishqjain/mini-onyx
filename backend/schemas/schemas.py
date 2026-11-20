@@ -86,7 +86,9 @@ class IngestResponse(BaseModel):
 class QueryRequest(StrictModel):
     # Embedding whitespace costs a model call and can only return noise.
     query: str = Field(min_length=1, pattern=r"\S")
-    collection_name: str = Field(min_length=1)
+    # \S as well as a length, like query above. Length alone let "   " through,
+    # and sanitizing turns that into a collection literally named "___".
+    collection_name: str = Field(min_length=1, pattern=r"\S")
     top_k: int = Field(default=5, ge=1, le=20)
 
 

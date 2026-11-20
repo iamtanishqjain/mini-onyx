@@ -375,8 +375,12 @@ def sanitize_collection_name(name: str) -> str:
     Applied on every path into the store. Sanitizing only on ingest meant a
     collection stored as "my_docs" could never be queried or deleted by the
     "my docs" the caller originally sent.
+
+    Surrounding whitespace is dropped first. Folded instead, " docs " became
+    a collection called "_docs_", so an upload carrying a stray trailing
+    space and a later query for "docs" missed each other.
     """
-    safe = "".join(c if c.isalnum() or c in "-_" else "_" for c in name)
+    safe = "".join(c if c.isalnum() or c in "-_" else "_" for c in name.strip())
     if len(safe) <= 63:
         return safe or "default"
     # Truncating alone mapped every name sharing a 63-character prefix onto the

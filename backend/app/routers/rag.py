@@ -33,7 +33,10 @@ router = APIRouter(prefix="/rag", tags=["rag"])
 )
 async def ingest_document(
     file: UploadFile = File(...),
-    collection_name: str = Form(default="default"),
+    # A whitespace name used to be accepted and sanitized into a collection
+    # literally named "___". An empty value still takes the default, since
+    # form parsing cannot tell it from the field being absent.
+    collection_name: str = Form(default="default", min_length=1, pattern=r"\S"),
 ):
     """
     Upload a document (PDF, DOCX, TXT, MD).

@@ -62,3 +62,71 @@ def test_a_long_name_maps_to_the_same_collection_every_time():
 def test_a_name_that_fits_is_left_alone():
     assert sanitize_collection_name("my docs") == "my_docs"
     assert sanitize_collection_name("a" * 63) == "a" * 63
+
+
+def test_ingest_rejects_a_whitespace_collection_name():
+    # It used to be accepted and sanitized into a collection literally named
+    # "___", which no caller asked for. An empty value is not covered here:
+    # form parsing cannot tell it from the field being absent, so the
+    # documented default applies before any constraint sees it.
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+
+    response = TestClient(app).post(
+        "/rag/ingest",
+        files={"file": ("a.txt", b"hello there", "text/plain")},
+        data={"collection_name": "   "},
+    )
+
+    assert response.status_code == 422
+
+
+def test_ingest_still_defaults_when_the_field_is_absent(monkeypatch, tmp_path):
+    from fastapi.testclient import TestClient
+
+    from app.core import config
+    from app.main import app
+    from app.routers import rag as rag_route
+    from services.rag_service import RAGService
+
+    monkeypatch.setattr(config.settings, "chroma_persist_dir", str(tmp_path))
+    monkeypatch.setattr(rag_route, "rag_service", RAGService())
+
+    async def embed_batch(texts):
+        return [[1.0] for _ in texts]
+
+    monkeypatch.setattr("services.rag_service.ollama_service.embed_batch", embed_batch)
+
+    response = TestClient(app).post(
+        "/rag/ingest", files={"file": ("a.txt", b"hello there", "text/plain")}
+    )
+
+    assert response.status_code == 200
+    assert response.json()["collection_name"] == "default"
+
+
+def test_query_rejects_a_whitespace_collection_name():
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+
+    response = TestClient(app).post(
+        "/rag/query", json={"query": "hello", "collection_name": "   "}
+    )
+
+    assert response.status_code == 422
+
+
+def test_surrounding_whitespace_does_not_make_a_separate_collection():
+    # Folded rather than dropped, " docs " became "_docs_", so an upload
+    # carrying a stray space and a query for "docs" missed each other.
+    assert sanitize_collection_name(" docs ") == "docs"
+    assert sanitize_collection_name("\tdocs\n") == "docs"
+    assert sanitize_collection_name(" my docs ") == "my_docs"
+
+
+def test_whitespace_inside_a_name_is_still_folded():
+    # Only the edges are dropped; a space between words is still a character
+    # that cannot go in a file name.
+    assert sanitize_collection_name("my docs") == "my_docs"
