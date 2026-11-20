@@ -30,19 +30,24 @@ DEFAULT_SYSTEM_PROMPT = "You are a helpful AI assistant. Be concise, accurate, a
 async def prepare_messages(request: ChatRequest):
     """Build the messages sent to the model, plus the RAG sources used.
 
-    A system message supplied by the caller is kept, unless RAG found context,
-    in which case the grounding prompt has to take its place.
+    Exactly one system message comes out of this, at the front, joining
+    whatever the caller sent with the grounding prompt when RAG found
+    context.
     """
-    messages = [{"role": m.role.value, "content": m.content} for m in request.messages]
-    # Stripped, so a system turn of only whitespace counts as none rather than
-    # replacing the default with a prompt that says nothing. None still means
-    # the caller sent no system turn at all, which decides whether one is
-    # inserted below or the existing one is rewritten.
-    caller_system = (
-        messages[0]["content"].strip()
-        if messages and messages[0]["role"] == "system"
-        else None
+    turns = [{"role": m.role.value, "content": m.content} for m in request.messages]
+
+    # Collected wherever they sit, not just at index 0. Looking only at the
+    # first turn meant a conversation whose system message came later had it
+    # passed through untouched while a second one was inserted at the front,
+    # so the model saw two system turns with different instructions. Several
+    # are joined rather than one of them winning, and whitespace counts as
+    # nothing so it cannot displace the default.
+    caller_system = "\n\n".join(
+        content
+        for content in (t["content"].strip() for t in turns if t["role"] == "system")
+        if content
     )
+    messages = [t for t in turns if t["role"] != "system"]
 
     context, source_chunks = "", []
     if request.use_rag and request.collection_name:
@@ -78,10 +83,9 @@ async def prepare_messages(request: ChatRequest):
     else:
         system_content = caller_system or DEFAULT_SYSTEM_PROMPT
 
-    if caller_system is not None:
-        messages[0]["content"] = system_content
-    else:
-        messages.insert(0, {"role": "system", "content": system_content})
+    # The caller's system turns were taken out above, so one goes back in here
+    # and there is never more than one.
+    messages.insert(0, {"role": "system", "content": system_content})
 
     return messages, source_chunks
 

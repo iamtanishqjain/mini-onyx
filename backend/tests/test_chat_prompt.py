@@ -150,3 +150,52 @@ async def test_a_whitespace_only_system_prompt_is_not_appended_to_the_context(mo
     messages, _ = await prepare_messages(req)
 
     assert messages[0]["content"] == messages[0]["content"].rstrip()
+
+
+@pytest.mark.asyncio
+async def test_a_system_turn_that_is_not_first_is_still_the_system_prompt():
+    # Only messages[0] was inspected, so this left the caller's instruction
+    # mid-conversation and inserted a second system turn at the front: the
+    # model saw two, with different instructions.
+    req = request_with([
+        {"role": MessageRole.user, "content": "hello"},
+        {"role": MessageRole.system, "content": "Always answer in French."},
+        {"role": MessageRole.user, "content": "and now?"},
+    ])
+
+    messages, _ = await prepare_messages(req)
+
+    assert [m["role"] for m in messages].count("system") == 1
+    assert messages[0]["role"] == "system"
+    assert messages[0]["content"] == "Always answer in French."
+    assert [m["content"] for m in messages[1:]] == ["hello", "and now?"]
+
+
+@pytest.mark.asyncio
+async def test_several_system_turns_are_joined_rather_than_one_winning():
+    req = request_with([
+        {"role": MessageRole.system, "content": "Answer in French."},
+        {"role": MessageRole.user, "content": "hello"},
+        {"role": MessageRole.system, "content": "Keep it to one sentence."},
+    ])
+
+    messages, _ = await prepare_messages(req)
+
+    assert [m["role"] for m in messages].count("system") == 1
+    assert "French" in messages[0]["content"]
+    assert "one sentence" in messages[0]["content"]
+
+
+@pytest.mark.asyncio
+async def test_the_user_turns_keep_their_order():
+    req = request_with([
+        {"role": MessageRole.user, "content": "first"},
+        {"role": MessageRole.assistant, "content": "reply"},
+        {"role": MessageRole.system, "content": "Be brief."},
+        {"role": MessageRole.user, "content": "second"},
+    ])
+
+    messages, _ = await prepare_messages(req)
+
+    assert [m["role"] for m in messages] == ["system", "user", "assistant", "user"]
+    assert [m["content"] for m in messages[1:]] == ["first", "reply", "second"]
