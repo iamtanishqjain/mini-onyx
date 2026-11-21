@@ -50,27 +50,36 @@ async def prepare_messages(request: ChatRequest):
     messages = [t for t in turns if t["role"] != "system"]
 
     context, source_chunks = "", []
-    if request.use_rag and request.collection_name:
+    if request.use_rag:
+        # ChatRequest guarantees both of these: a collection_name whenever
+        # use_rag is set, and a user turn with something in it. They were
+        # re-checked here, and the user-turn check skipped retrieval silently
+        # when it failed, which is the behaviour the validator was added to
+        # stop. Kept as a raise rather than dropped: next() with no default
+        # would end a coroutine with StopIteration, which Python reports as a
+        # bare "coroutine raised StopIteration" and the caller reads as 500.
         user_query = next(
-            (m["content"] for m in reversed(messages) if m["role"] == "user"),
-            "",
+            (m["content"] for m in reversed(messages) if m["role"] == "user"), None
         )
-        if user_query:
-            try:
-                context, source_chunks = await rag_service.build_context(
-                    query_text=user_query,
-                    collection_name=request.collection_name,
-                    top_k=settings.rag_top_k,
-                )
-            except CollectionNotFoundError as e:
-                # Falling back to an ungrounded answer hid the mistyped name
-                # behind a confident reply with no sources attached.
-                raise HTTPException(status_code=404, detail=str(e)) from e
-            except EmbeddingMismatchError as e:
-                # An embedding model that no longer matches the collection.
-                # Uncaught here it left the route raising, so the caller got a
-                # bare 500 with nothing saying what to change.
-                raise HTTPException(status_code=422, detail=str(e)) from e
+        if user_query is None:  # pragma: no cover - ChatRequest guarantees one
+            raise HTTPException(
+                status_code=422, detail="use_rag needs a user message to search with"
+            )
+        try:
+            context, source_chunks = await rag_service.build_context(
+                query_text=user_query,
+                collection_name=request.collection_name,
+                top_k=settings.rag_top_k,
+            )
+        except CollectionNotFoundError as e:
+            # Falling back to an ungrounded answer hid the mistyped name
+            # behind a confident reply with no sources attached.
+            raise HTTPException(status_code=404, detail=str(e)) from e
+        except EmbeddingMismatchError as e:
+            # An embedding model that no longer matches the collection.
+            # Uncaught here it left the route raising, so the caller got a
+            # bare 500 with nothing saying what to change.
+            raise HTTPException(status_code=422, detail=str(e)) from e
 
     if context:
         system_content = RAG_SYSTEM_PROMPT.format(context=context)

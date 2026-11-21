@@ -199,3 +199,33 @@ async def test_the_user_turns_keep_their_order():
 
     assert [m["role"] for m in messages] == ["system", "user", "assistant", "user"]
     assert [m["content"] for m in messages[1:]] == ["first", "reply", "second"]
+
+
+@pytest.mark.asyncio
+async def test_the_last_user_turn_is_what_gets_retrieved(monkeypatch):
+    # The retrieval query comes from the final user turn, which is the one
+    # the answer has to be grounded on.
+    from app.routers import chat
+
+    asked = {}
+
+    async def build_context(query_text, collection_name, top_k):
+        asked["query"] = query_text
+        return "", []
+
+    monkeypatch.setattr(chat.rag_service, "build_context", build_context)
+
+    req = request_with(
+        [
+            {"role": MessageRole.user, "content": "first question"},
+            {"role": MessageRole.assistant, "content": "an answer"},
+            {"role": MessageRole.system, "content": "Be brief."},
+            {"role": MessageRole.user, "content": "the real question"},
+        ],
+        use_rag=True,
+        collection_name="docs",
+    )
+
+    await prepare_messages(req)
+
+    assert asked["query"] == "the real question"
