@@ -109,3 +109,15 @@ def test_undecodable_bytes_still_do_not_raise():
     from services.rag_service import parse_txt
 
     assert parse_txt(b"\xff\xfe\x00 plain-ish") is not None
+
+
+def test_a_window_of_only_whitespace_produces_no_chunk():
+    # A long run of blank space puts a whole window inside it. Those windows
+    # strip to nothing and must not become empty chunks, each of which would
+    # still cost an embedding call.
+    text = "abc" + " " * 40 + "xyz"
+
+    chunks = split_text(text, chunk_size=10, overlap=0)
+
+    assert chunks == ["abc", "xyz"]
+    assert "" not in chunks

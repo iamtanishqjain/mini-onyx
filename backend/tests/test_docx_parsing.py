@@ -96,3 +96,14 @@ def test_a_table_nested_in_a_cell_is_not_dropped():
     assert "Outer cell text." in text
     assert "Nested label" in text
     assert "Nested value" in text
+
+
+def test_an_empty_paragraph_adds_nothing():
+    # Word documents are full of blank paragraphs used as spacing.
+    def fill(doc):
+        doc.add_paragraph("First.")
+        doc.add_paragraph("")
+        doc.add_paragraph("   ")
+        doc.add_paragraph("Second.")
+
+    assert parse_docx(build(fill)) == "First.\n\nSecond."
