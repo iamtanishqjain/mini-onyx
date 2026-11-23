@@ -396,3 +396,61 @@ def test_the_failure_keeps_the_underlying_reason(tmp_path):
 
     assert isinstance(raised.value.__cause__, OSError)
     assert str(blocker) in str(raised.value)
+
+
+def test_a_chunk_keeps_its_norm(tmp_path):
+    # It never changes once the vector is written, and recomputing it for
+    # every chunk on every query was a third of the scoring time.
+    store = SimpleVectorStore(str(tmp_path))
+    store.add(
+        name="docs",
+        ids=["1"],
+        embeddings=[[3.0, 4.0]],
+        documents=["hello"],
+        metadatas=[{"source": "a.txt"}],
+    )
+
+    assert store.collections["docs"][0]["norm"] == pytest.approx(5.0)
+
+
+def test_a_collection_written_before_norms_were_stored_still_scores(tmp_path):
+    # Collections persist on disk, so the ones already there have no norm.
+    (tmp_path / "docs.json").write_text(
+        json.dumps(
+            [
+                {
+                    "id": "1",
+                    "embedding": [1.0, 0.0],
+                    "document": "on topic",
+                    "metadata": {"source": "a.txt"},
+                }
+            ]
+        )
+    )
+    store = SimpleVectorStore(str(tmp_path))
+
+    results = store.query("docs", [1.0, 0.0], top_k=5)
+
+    assert [score for _, score in results] == [pytest.approx(1.0)]
+
+
+def test_a_stored_norm_gives_the_same_score_as_computing_it(tmp_path):
+    store = SimpleVectorStore(str(tmp_path))
+    store.add(
+        name="docs",
+        ids=["1", "2"],
+        embeddings=[[3.0, 4.0], [0.0, 2.0]],
+        documents=["a", "b"],
+        metadatas=[{"source": "a.txt"}] * 2,
+    )
+    # The same collection without the stored norms.
+    bare = SimpleVectorStore(str(tmp_path / "bare"))
+    bare.collections["docs"] = [
+        {k: v for k, v in chunk.items() if k != "norm"}
+        for chunk in store.collections["docs"]
+    ]
+
+    with_norms = [s for _, s in store.query("docs", [1.0, 1.0], 5)]
+    without = [s for _, s in bare.query("docs", [1.0, 1.0], 5)]
+
+    assert with_norms == [pytest.approx(s) for s in without]

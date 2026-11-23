@@ -26,6 +26,20 @@ def file_extension(filename: str) -> str:
     return Path(filename).suffix.lower()
 
 
+def vector_norm(vector: list[float]) -> float:
+    return math.sqrt(sum(x * x for x in vector))
+
+
+def chunk_norm(chunk: dict) -> float:
+    """A stored chunk's vector norm, computed if the chunk predates storing it.
+
+    Collections live on disk, so the ones written before the norm was kept
+    alongside the vector have none and are scored the way they always were.
+    """
+    norm = chunk.get("norm")
+    return norm if norm is not None else vector_norm(chunk["embedding"])
+
+
 def chunk_source(chunk: dict) -> str | None:
     """The file a stored chunk came from, or None if it does not say.
 
@@ -122,8 +136,13 @@ class SimpleVectorStore:
         # truncating and storing fewer chunks than the document produced.
         # Built before anything is stored, so a mismatch leaves the collection
         # as it was instead of half updated.
+        #
+        # The norm is kept with the vector because it never changes once the
+        # vector is written, and recomputing it for every chunk on every query
+        # was a third of the scoring time.
         return [
-            {"id": id_, "embedding": emb, "document": doc, "metadata": meta}
+            {"id": id_, "embedding": emb, "norm": vector_norm(emb), "document": doc,
+             "metadata": meta}
             for id_, emb, doc, meta in zip(ids, embeddings, documents, metadatas, strict=True)
         ]
 
@@ -162,7 +181,9 @@ class SimpleVectorStore:
             self.collections[name] = self._without_source(self.get_or_create(name), source) + rows
             self._save(name)
 
-    def _cosine_similarity(self, a: list[float], b: list[float], norm_a: float) -> float:
+    def _cosine_similarity(
+        self, a: list[float], b: list[float], norm_a: float, norm_b: float
+    ) -> float:
         # Vectors of different lengths mean the collection was built with a
         # different embedding model. zip would compare the shared prefix and
         # return a plausible-looking but meaningless score.
@@ -171,11 +192,9 @@ class SimpleVectorStore:
                 f"embedding length {len(b)} does not match the query's {len(a)}; "
                 "the collection was built with a different embedding model"
             )
-        dot = sum(x * y for x, y in zip(a, b, strict=True))
-        norm_b = math.sqrt(sum(x * x for x in b))
         if norm_a == 0 or norm_b == 0:
             return 0.0
-        return dot / (norm_a * norm_b)
+        return sum(x * y for x, y in zip(a, b, strict=True)) / (norm_a * norm_b)
 
     def query(self, name: str, query_embedding: list[float], top_k: int):
         col = self.collections.get(name, [])
@@ -183,9 +202,14 @@ class SimpleVectorStore:
             return []
         # The query vector is the same for every chunk, so its norm is computed
         # once here rather than per chunk inside the scoring loop.
-        norm_query = math.sqrt(sum(x * x for x in query_embedding))
+        norm_query = vector_norm(query_embedding)
         scored = [
-            (item, self._cosine_similarity(query_embedding, item["embedding"], norm_query))
+            (
+                item,
+                self._cosine_similarity(
+                    query_embedding, item["embedding"], norm_query, chunk_norm(item)
+                ),
+            )
             for item in col
         ]
         scored.sort(key=lambda x: x[1], reverse=True)
