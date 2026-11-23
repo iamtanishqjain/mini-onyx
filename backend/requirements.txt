@@ -1,9 +1,12 @@
-fastapi==0.115.0
-uvicorn==0.30.6
-python-multipart==0.0.12
-pydantic==2.9.2
-pydantic-settings==2.5.2
-httpx==0.27.2
-pypdf==4.3.1
-python-docx==1.1.2
-python-dotenv==1.0.1
+# Newest releases that still support Python 3.10, which CI tests and the
+# README promises. fastapi, python-multipart and pydantic-settings have all
+# moved to 3.11 in later versions.
+fastapi==0.162.5
+uvicorn==0.54.0
+python-multipart==0.0.32
+pydantic==2.14.4
+pydantic-settings==2.15.0
+httpx==0.28.1
+pypdf==7.1.1
+python-docx==1.2.0
+python-dotenv==1.2.4
