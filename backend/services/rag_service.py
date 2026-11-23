@@ -223,13 +223,18 @@ class SimpleVectorStore:
     def list_collections(self):
         # document_count used to be len(items), which is the chunk count. One
         # uploaded file reported as 22 documents, so both are named now.
+        #
+        # Sorted, because the order was whatever the dict held: the order
+        # things were ingested in while the process ran, and whatever the
+        # directory listing gave after a restart. The same store answered in
+        # a different order depending on how long it had been up.
         return [
             {
                 "name": name,
                 "document_count": len({chunk_source(c) for c in items}),
                 "chunk_count": len(items),
             }
-            for name, items in self.collections.items()
+            for name, items in sorted(self.collections.items(), key=lambda kv: kv[0])
         ]
 
     def delete_collection(self, name: str) -> bool:

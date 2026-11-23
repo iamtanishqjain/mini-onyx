@@ -489,3 +489,24 @@ def test_dropping_one_leaves_a_shorter_list(tmp_path):
     returned = [item["document"] for item, _ in store.query("docs", [1.0, 0.0], top_k=2)]
 
     assert returned == ["best"]
+
+
+def test_collections_are_listed_in_a_stable_order(tmp_path):
+    # The order used to be whatever the dict held: ingest order while the
+    # process ran, directory order after a restart, so the same store
+    # answered differently depending on how long it had been up.
+    store = SimpleVectorStore(str(tmp_path))
+    for name in ("zebra", "apple", "mango"):
+        store.add(
+            name=name,
+            ids=["1"],
+            embeddings=[[1.0]],
+            documents=["x"],
+            metadatas=[{"source": "a.txt"}],
+        )
+
+    listed = [c["name"] for c in store.list_collections()]
+    after_restart = [c["name"] for c in SimpleVectorStore(str(tmp_path)).list_collections()]
+
+    assert listed == ["apple", "mango", "zebra"]
+    assert after_restart == listed
