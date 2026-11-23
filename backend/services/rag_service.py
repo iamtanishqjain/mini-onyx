@@ -213,7 +213,12 @@ class SimpleVectorStore:
             for item in col
         ]
         scored.sort(key=lambda x: x[1], reverse=True)
-        return scored[:top_k]
+        # A negative score means the passage points the opposite way to the
+        # query. Those were returned like any other and went into the prompt
+        # under a heading telling the model to answer from them, which is
+        # worse than handing it nothing. Orthogonal passages stay: they carry
+        # no signal but they do not actively mislead.
+        return [pair for pair in scored[:top_k] if pair[1] >= 0]
 
     def list_collections(self):
         # document_count used to be len(items), which is the chunk count. One

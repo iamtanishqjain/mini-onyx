@@ -454,3 +454,38 @@ def test_a_stored_norm_gives_the_same_score_as_computing_it(tmp_path):
     without = [s for _, s in bare.query("docs", [1.0, 1.0], 5)]
 
     assert with_norms == [pytest.approx(s) for s in without]
+
+
+def test_a_passage_pointing_the_other_way_is_not_returned(tmp_path):
+    # It used to come back like any other and go into the prompt under a
+    # heading telling the model to answer from it.
+    store = SimpleVectorStore(str(tmp_path))
+    store.add(
+        name="docs",
+        ids=["on-topic", "orthogonal", "opposite"],
+        embeddings=[[1.0, 0.0], [0.0, 1.0], [-1.0, 0.0]],
+        documents=["on topic", "unrelated", "the opposite"],
+        metadatas=[{"source": "a.txt"}] * 3,
+    )
+
+    returned = [item["document"] for item, _ in store.query("docs", [1.0, 0.0], top_k=5)]
+
+    assert "the opposite" not in returned
+    assert returned == ["on topic", "unrelated"]
+
+
+def test_dropping_one_leaves_a_shorter_list(tmp_path):
+    # A negative only reaches top_k when there are fewer good matches than
+    # asked for, and then the answer is a shorter list, not a padded one.
+    store = SimpleVectorStore(str(tmp_path))
+    store.add(
+        name="docs",
+        ids=["1", "2"],
+        embeddings=[[1.0, 0.0], [-1.0, 0.0]],
+        documents=["best", "opposite"],
+        metadatas=[{"source": "a.txt"}] * 2,
+    )
+
+    returned = [item["document"] for item, _ in store.query("docs", [1.0, 0.0], top_k=2)]
+
+    assert returned == ["best"]
