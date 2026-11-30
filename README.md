@@ -211,6 +211,9 @@ OLLAMA_BASE_URL=http://localhost:11434
 OLLAMA_CHAT_MODEL=llama3
 OLLAMA_EMBED_MODEL=nomic-embed-text
 
+# CRITICAL, ERROR, WARNING, INFO or DEBUG
+LOG_LEVEL=INFO
+
 # Where the vector store keeps its collections
 CHROMA_PERSIST_DIR=./chroma_db
 

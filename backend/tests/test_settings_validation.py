@@ -116,3 +116,13 @@ def test_max_upload_mb_has_a_ceiling_of_its_own():
 
 def test_a_large_but_workable_upload_limit_is_accepted():
     assert Settings(max_upload_mb=200).max_upload_mb == 200
+
+
+def test_a_log_level_that_is_not_a_level_is_rejected():
+    with pytest.raises(ValidationError):
+        Settings(log_level="chatty")
+
+
+def test_a_log_level_is_accepted_in_any_case():
+    assert Settings(log_level="debug").log_level == "DEBUG"
+    assert Settings(log_level="Warning").log_level == "WARNING"

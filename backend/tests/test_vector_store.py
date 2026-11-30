@@ -510,3 +510,20 @@ def test_collections_are_listed_in_a_stable_order(tmp_path):
 
     assert listed == ["apple", "mango", "zebra"]
     assert after_restart == listed
+
+
+def test_a_skipped_collection_is_logged_with_its_level_and_logger(tmp_path, caplog):
+    # These records say a collection would not load. With nothing configuring
+    # logging they arrived through logging.lastResort as bare text, no level
+    # and no logger name, and LOG_LEVEL could not quiet them.
+    import logging
+
+    (tmp_path / "broken.json").write_text("{not json")
+
+    with caplog.at_level(logging.WARNING):
+        SimpleVectorStore(str(tmp_path))
+
+    records = [r for r in caplog.records if "broken.json" in r.getMessage()]
+    assert records, caplog.text
+    assert records[0].levelno == logging.WARNING
+    assert records[0].name == "services.rag_service"

@@ -1,4 +1,5 @@
 import json
+import logging
 
 from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -19,6 +20,7 @@ class Settings(BaseSettings):
     app_title: str = "Mini Onyx"
     app_version: str = "0.1.0"
     cors_origins: str = '["http://localhost:3000","http://127.0.0.1:3000"]'
+    log_level: str = "INFO"
 
     # Uploads
     # The body is held in memory to be parsed, along with the text pulled out
@@ -47,6 +49,16 @@ class Settings(BaseSettings):
     # chunk. This bounds how many of them are in flight for a single document,
     # not for the process, so N uploads at once can reach N times this.
     embed_concurrency: int = Field(default=4, ge=1, le=32)
+
+    @model_validator(mode="after")
+    def _log_level_is_a_real_level(self):
+        self.log_level = self.log_level.upper()
+        if self.log_level not in ("CRITICAL", "ERROR", "WARNING", "INFO", "DEBUG"):
+            raise ValueError(
+                f"LOG_LEVEL ({self.log_level}) is not a level name: use one of "
+                "CRITICAL, ERROR, WARNING, INFO, DEBUG"
+            )
+        return self
 
     @model_validator(mode="after")
     def _overlap_leaves_room_to_advance(self):
@@ -82,3 +94,21 @@ class Settings(BaseSettings):
 
 
 settings = Settings()
+
+
+# Configured here rather than in main.py, because main.py imports the routers
+# before its own body runs and the store is built during that import. Its
+# warnings, the ones that say a collection would not load, were therefore
+# already emitted by then: they arrived through logging.lastResort as bare
+# text with no level or logger name, below uvicorn's own "INFO:" lines and
+# reading as less important, and LOG_LEVEL could not quiet them. Every module
+# that logs imports these settings, so this runs first for all of them.
+#
+# uvicorn configures only its own loggers and leaves the root alone, so this
+# is the app's job to do and basicConfig is not a no-op. The level is padded
+# into uvicorn's column, and timestamps are left to whatever collects the
+# logs, which is what uvicorn's own format does.
+logging.basicConfig(
+    level=settings.log_level,
+    format="%(levelname)s:     %(name)s: %(message)s",
+)
