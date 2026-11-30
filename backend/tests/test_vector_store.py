@@ -527,3 +527,42 @@ def test_a_skipped_collection_is_logged_with_its_level_and_logger(tmp_path, capl
     assert records, caplog.text
     assert records[0].levelno == logging.WARNING
     assert records[0].name == "services.rag_service"
+
+
+def test_loading_fills_in_a_missing_norm_once(tmp_path):
+    # Without this the norm is recomputed for every chunk on every query, for
+    # as long as nothing rewrites the collection.
+    (tmp_path / "old.json").write_text(
+        json.dumps(
+            [
+                {
+                    "id": "1",
+                    "embedding": [3.0, 4.0],
+                    "document": "hello",
+                    "metadata": {"source": "a.txt"},
+                }
+            ]
+        )
+    )
+
+    store = SimpleVectorStore(str(tmp_path))
+
+    assert store.collections["old"][0]["norm"] == pytest.approx(5.0)
+
+
+def test_a_chunk_with_an_unusable_vector_does_not_break_loading(tmp_path):
+    # It used to fail the query that touched it. Filling norms at load must
+    # not turn that into a store that will not start.
+    (tmp_path / "bad.json").write_text(
+        json.dumps(
+            [
+                {"id": "1", "document": "no vector at all", "metadata": {}},
+                {"id": "2", "embedding": ["not", "numbers"], "document": "x", "metadata": {}},
+            ]
+        )
+    )
+
+    store = SimpleVectorStore(str(tmp_path))
+
+    assert len(store.collections["bad"]) == 2
+    assert "norm" not in store.collections["bad"][0]
