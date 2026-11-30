@@ -1,0 +1,19 @@
+# Without this, line endings are whatever each contributor's git happens to
+# be configured for, and a checkout on one machine can rewrite every line of
+# a file for the next one. Everything text is stored LF, which is already
+# what the index holds, so nothing stored changes: it just stops depending
+# on core.autocrlf.
+* text=auto
+
+# These have to be LF in the working tree as well, on every platform. A
+# carriage return at the end of a shebang is part of the interpreter name,
+# so a CRLF script fails with "bad interpreter" when it runs on Linux, which
+# is where the container runs it.
+*.sh text eol=lf
+
+# Formats git must not touch if any are ever added. None are tracked today:
+# the documents the tests feed the parsers are built in memory.
+*.pdf binary
+*.docx binary
+*.png binary
+*.jpg binary
