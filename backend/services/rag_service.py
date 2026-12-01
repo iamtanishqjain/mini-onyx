@@ -46,15 +46,20 @@ def chunk_norm(chunk: dict) -> float:
     return norm if norm is not None else vector_norm(chunk["embedding"])
 
 
-def chunk_source(chunk: dict) -> str | None:
-    """The file a stored chunk came from, or None if it does not say.
+def chunk_metadata(chunk: dict) -> dict:
+    """A stored chunk's metadata, as a dict whatever the file holds.
 
     A collection on disk can hold a chunk whose metadata is explicitly null,
     which is valid JSON and loads fine. chunk.get("metadata", {}) returns that
     null rather than the default, so reading .get("source") off it raised.
     """
     metadata = chunk.get("metadata")
-    return metadata.get("source") if isinstance(metadata, dict) else None
+    return metadata if isinstance(metadata, dict) else {}
+
+
+def chunk_source(chunk: dict) -> str | None:
+    """The file a stored chunk came from, or None if it does not say."""
+    return chunk_metadata(chunk).get("source")
 
 
 class CollectionNotFoundError(LookupError):
@@ -535,7 +540,13 @@ class RAGService:
             DocumentChunk(
                 id=item["id"],
                 content=item["document"],
-                metadata=item["metadata"],
+                # Through the same guard the rest of the reads use. Handed
+                # straight over, a chunk stored with a null metadata failed
+                # DocumentChunk's own validation, and the 500 that came back
+                # carried pydantic's "Input should be a valid dictionary" as
+                # the detail: a message about this code's types, reported to
+                # whoever sent a perfectly good query.
+                metadata=chunk_metadata(item),
                 score=round(score, 4),
             )
             for item, score in results

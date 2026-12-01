@@ -229,6 +229,27 @@ def test_a_collection_from_another_embedding_model_is_a_422(store):
 def test_a_corrupt_stored_chunk_is_a_500_not_a_422(store):
     # Pydantic's ValidationError is itself a ValueError, so catching that
     # broadly blamed the caller's request for the store's own bad data.
+    # A chunk with no text in it is corrupt in a way nothing can serve.
+    service = store()
+    service.store.add(
+        name="docs",
+        ids=["1"],
+        embeddings=[[1.0]],
+        documents=[None],
+        metadatas=[{"source": "a.txt"}],
+    )
+
+    response = client.post(
+        "/rag/query", json={"query": "hello", "collection_name": "docs"}
+    )
+
+    assert response.status_code == 500
+
+
+def test_a_chunk_that_names_no_source_is_still_returned(store):
+    # Metadata is the detail about a chunk, not the chunk. Listing and
+    # removal already take a null one as naming no source and carry on, so
+    # failing the whole query over it was the one path that did not.
     service = store()
     service.store.add(
         name="docs",
@@ -242,7 +263,13 @@ def test_a_corrupt_stored_chunk_is_a_500_not_a_422(store):
         "/rag/query", json={"query": "hello", "collection_name": "docs"}
     )
 
-    assert response.status_code == 500
+    assert response.status_code == 200
+    assert response.json()["results"][0] == {
+        "id": "1",
+        "content": "hello",
+        "metadata": {},
+        "score": 1.0,
+    }
 
 
 def chunks(service, name, *vectors):
