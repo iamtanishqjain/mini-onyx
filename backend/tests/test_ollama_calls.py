@@ -140,3 +140,59 @@ async def test_ingest_embeds_through_embed_batch(monkeypatch, tmp_path):
     )
 
     assert calls == [chunks_added]
+
+
+NOT_PULLED = "model 'llama3' not found, try pulling it first"
+
+
+@pytest.mark.asyncio
+async def test_a_refused_chat_carries_what_ollama_said(respond):
+    # httpx raise_for_status reports the status line and an MDN link and
+    # nothing from the body, so this reached the caller as "Client error
+    # '404 Not Found'" with no sign of which model or what to run.
+    respond({"error": NOT_PULLED}, status=404)
+
+    with pytest.raises(RuntimeError, match=NOT_PULLED):
+        await ollama_service.chat([{"role": "user", "content": "hi"}])
+
+
+@pytest.mark.asyncio
+async def test_a_refused_embed_carries_what_ollama_said(respond):
+    respond({"error": NOT_PULLED}, status=404)
+
+    with pytest.raises(RuntimeError, match=NOT_PULLED):
+        await ollama_service.embed("hello")
+
+
+@pytest.mark.asyncio
+async def test_a_refusal_with_no_error_field_falls_back_to_the_body(respond):
+    # A proxy in front of Ollama answers in its own shape, or in HTML.
+    respond("upstream connect error", status=502)
+
+    with pytest.raises(RuntimeError, match="upstream connect error"):
+        await ollama_service.embed("hello")
+
+
+@pytest.mark.asyncio
+async def test_a_refusal_with_an_empty_body_still_names_the_status(monkeypatch):
+    transport = httpx.MockTransport(lambda request: httpx.Response(503, text=""))
+    original = httpx.AsyncClient
+    monkeypatch.setattr(
+        httpx, "AsyncClient", lambda *a, **kw: original(*a, **{**kw, "transport": transport})
+    )
+
+    with pytest.raises(RuntimeError, match="503: the body said nothing"):
+        await ollama_service.embed("hello")
+
+
+@pytest.mark.asyncio
+async def test_a_refusal_quotes_only_as_much_of_the_body_as_it_needs(respond):
+    # An HTML error page from a proxy has no error field, so the fallback is
+    # the body itself. In full it became the detail of the 500 and a single
+    # SSE error event: a page of markup where the reply belongs.
+    respond("<html><body>" + "x" * 4000 + "</body></html>", status=502)
+
+    with pytest.raises(RuntimeError) as raised:
+        await ollama_service.embed("hello")
+
+    assert len(str(raised.value)) < 300

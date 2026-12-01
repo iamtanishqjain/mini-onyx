@@ -1,4 +1,5 @@
 import asyncio
+import contextlib
 import json
 from collections.abc import AsyncGenerator
 
@@ -11,6 +12,41 @@ from app.core.config import settings
 # accepts the connection and then never answers took 5.5s to give up here, so
 # the probe outlived the window and took the container down with it.
 HEALTH_PROBE_TIMEOUT = 2
+
+# How much of a body to quote when it is all there is to go on. A proxy in
+# front of Ollama answers a failure with its own HTML error page, which has no
+# error field to read, so the fallback is the raw body. Unbounded, a 4 KB page
+# came back in full as the detail of a 500, and as one SSE error event where
+# the model's reply belongs.
+ERROR_DETAIL_LIMIT = 200
+
+
+async def raise_for_ollama_status(response: httpx.Response) -> None:
+    """Fail a call that Ollama refused, saying what Ollama said about it.
+
+    httpx raise_for_status reports the status line and a link to the MDN
+    page for that code, nothing from the body, so a model that has not been
+    pulled reached the caller as "Client error '404 Not Found' for url
+    .../api/chat" while Ollama's own "model 'llama3' not found, try pulling
+    it first" was dropped on the floor. The status alone does not say which
+    name was wrong or what to run.
+    """
+    if response.is_success:
+        return
+
+    # A streaming response has not read its body at this point, and .text
+    # raises ResponseNotRead until something does. aread costs nothing on one
+    # that has already been read.
+    await response.aread()
+    detail = ""
+    with contextlib.suppress(ValueError):
+        body = response.json()
+        if isinstance(body, dict):
+            detail = str(body.get("error") or "")
+    detail = detail or response.text.strip() or "the body said nothing"
+    raise RuntimeError(
+        f"Ollama answered {response.status_code}: {detail[:ERROR_DETAIL_LIMIT]}"
+    )
 
 
 class OllamaService:
@@ -61,6 +97,9 @@ class OllamaService:
     async def list_models(self) -> list[dict]:
         async with httpx.AsyncClient(timeout=10) as client:
             resp = await client.get(f"{self.base_url}/api/tags")
+            # Left to httpx, unlike the calls below: the models route maps
+            # HTTPStatusError to a 502 that names the status, and a listing
+            # that fails carries no model name to report.
             resp.raise_for_status()
             # `or []` rather than a default, since a null models key returns
             # the null and the caller then iterates None.
@@ -85,7 +124,7 @@ class OllamaService:
             f"{self.base_url}/api/chat",
             json=payload,
         ) as response:
-            response.raise_for_status()
+            await raise_for_ollama_status(response)
             async for line in response.aiter_lines():
                 if not line.strip():
                     continue
@@ -122,7 +161,7 @@ class OllamaService:
         }
         async with httpx.AsyncClient(timeout=120) as client:
             resp = await client.post(f"{self.base_url}/api/chat", json=payload)
-            resp.raise_for_status()
+            await raise_for_ollama_status(resp)
             return resp.json()["message"]["content"]
 
     # ── Embeddings ──────────────────────────────────────────────────────────
@@ -135,7 +174,7 @@ class OllamaService:
         }
         async with httpx.AsyncClient(timeout=60) as client:
             resp = await client.post(f"{self.base_url}/api/embeddings", json=payload)
-            resp.raise_for_status()
+            await raise_for_ollama_status(resp)
             body = resp.json()
 
         embedding = body.get("embedding")

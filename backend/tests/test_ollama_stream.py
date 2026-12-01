@@ -14,8 +14,8 @@ def ndjson(*objects):
 def stream_body(monkeypatch):
     """Make chat_stream read a canned NDJSON body instead of calling Ollama."""
 
-    def install(body):
-        transport = httpx.MockTransport(lambda request: httpx.Response(200, text=body))
+    def install(body, status=200):
+        transport = httpx.MockTransport(lambda request: httpx.Response(status, text=body))
         original = httpx.AsyncClient
 
         def client(*args, **kwargs):
@@ -86,3 +86,14 @@ async def test_nothing_is_yielded_after_done(stream_body):
     )
 
     assert await collect() == ["first"]
+
+
+@pytest.mark.asyncio
+async def test_a_refused_stream_carries_what_ollama_said(stream_body):
+    # The streaming response has not read its body when the status is
+    # checked, so .text raises ResponseNotRead until something reads it.
+    # Unread, the refusal arrived as a bare "Client error '404 Not Found'".
+    stream_body(json.dumps({"error": "model 'llama3' not found, try pulling it first"}), status=404)
+
+    with pytest.raises(RuntimeError, match="try pulling it first"):
+        await collect()
