@@ -126,3 +126,31 @@ def test_a_log_level_that_is_not_a_level_is_rejected():
 def test_a_log_level_is_accepted_in_any_case():
     assert Settings(log_level="debug").log_level == "DEBUG"
     assert Settings(log_level="Warning").log_level == "WARNING"
+
+
+def test_the_http_client_is_quiet_at_the_default_level():
+    # Giving the root logger a level turned on every library logging at INFO,
+    # and the client writes a line per request: embedding a 40-chunk document
+    # printed 40 of them.
+    import logging
+
+    import app.core.config  # noqa: F401 - imported for the logging setup
+
+    for name in ("httpx", "httpx2", "httpcore"):
+        assert logging.getLogger(name).level >= logging.WARNING, name
+
+
+def test_debug_still_reaches_the_http_client(monkeypatch):
+    # Someone setting DEBUG is looking at HTTP, so those lines are the point.
+    import importlib
+    import logging
+
+    from app.core import config
+
+    monkeypatch.setenv("LOG_LEVEL", "DEBUG")
+    try:
+        importlib.reload(config)
+        assert logging.getLogger("httpx").level == logging.DEBUG
+    finally:
+        monkeypatch.delenv("LOG_LEVEL", raising=False)
+        importlib.reload(config)

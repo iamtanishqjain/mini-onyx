@@ -112,3 +112,17 @@ logging.basicConfig(
     level=settings.log_level,
     format="%(levelname)s:     %(name)s: %(message)s",
 )
+
+# Giving the root logger a level turned on every library that logs at INFO,
+# and the http client writes a line per request: embedding one 40-chunk
+# document printed 40 of them, so a few hundred chunks bury everything the
+# app itself has to say. Before anything configured logging these never
+# showed, because lastResort only passes WARNING and above.
+#
+# They are worth having when someone is actually looking at HTTP, so DEBUG
+# still gets them.
+_HTTP_CLIENT_LOGGERS = ("httpx", "httpx2", "httpcore")
+for _name in _HTTP_CLIENT_LOGGERS:
+    logging.getLogger(_name).setLevel(
+        logging.DEBUG if settings.log_level == "DEBUG" else logging.WARNING
+    )
