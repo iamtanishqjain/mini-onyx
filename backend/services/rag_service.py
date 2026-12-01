@@ -140,6 +140,18 @@ class SimpleVectorStore:
             fp.write(payload)
         os.replace(tmp, path)
 
+    def is_writable(self) -> bool:
+        """Whether the directory the collections live in can still be written.
+
+        A volume that goes away, or permissions that change, under a running
+        process showed up only as a 500 on the next upload. os.access is the
+        cheap part and is honest about permissions on Linux, where the
+        container runs; on Windows it reports a read-only directory as
+        writable, so the condition that actually catches a lost volume is the
+        directory being gone.
+        """
+        return self.persist_dir.is_dir() and os.access(self.persist_dir, os.W_OK)
+
     def get_or_create(self, name: str):
         if name not in self.collections:
             self.collections[name] = []
@@ -498,6 +510,10 @@ class RAGService:
 
     def list_collections(self):
         return self.store.list_collections()
+
+    def store_status(self) -> tuple[str, bool]:
+        """Where the collections live, and whether that is still writable."""
+        return str(self.store.persist_dir), self.store.is_writable()
 
     async def delete_collection(self, name):
         # Takes the same lock the writes do, so on the loop thread it would

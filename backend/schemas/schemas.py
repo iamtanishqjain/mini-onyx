@@ -126,6 +126,10 @@ class HealthResponse(BaseModel):
     ollama_connected: bool
     ollama_error: str | None = None   # why not, when not connected
     ollama_url: str
+    # Nothing reported the store, so a volume that went away under a running
+    # process was only visible as a 500 on the next upload.
+    store_path: str
+    store_writable: bool
     chat_model: str
     embed_model: str
     version: str

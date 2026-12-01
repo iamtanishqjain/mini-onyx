@@ -62,3 +62,42 @@ def test_health_reports_the_configured_models(ollama_up):
 
 def test_unknown_route_is_a_404():
     assert client.get("/does-not-exist").status_code == 404
+
+
+def test_health_reports_the_store(ollama_up, monkeypatch, tmp_path):
+    from app.core import config
+    from app.routers import health as health_route
+    from services.rag_service import RAGService
+
+    monkeypatch.setattr(config.settings, "chroma_persist_dir", str(tmp_path))
+    monkeypatch.setattr(health_route, "rag_service", RAGService())
+
+    body = client.get("/health").json()
+
+    assert body["store_writable"] is True
+    assert body["store_path"] == str(tmp_path)
+    assert body["status"] == "ok"
+
+
+def test_a_store_that_went_away_shows_as_degraded(ollama_up, monkeypatch, tmp_path):
+    # A volume disappearing under a running process was visible only as a
+    # 500 on the next upload.
+    import shutil
+
+    from app.core import config
+    from app.routers import health as health_route
+    from services.rag_service import RAGService
+
+    store = tmp_path / "collections"
+    monkeypatch.setattr(config.settings, "chroma_persist_dir", str(store))
+    monkeypatch.setattr(health_route, "rag_service", RAGService())
+    shutil.rmtree(store)
+
+    response = client.get("/health")
+    body = response.json()
+
+    # Still 200: the API is answering, and restarting it would not bring the
+    # volume back.
+    assert response.status_code == 200
+    assert body["store_writable"] is False
+    assert body["status"] == "degraded"
