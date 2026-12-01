@@ -49,6 +49,25 @@ async def raise_for_ollama_status(response: httpx.Response) -> None:
     )
 
 
+def ollama_json(response: httpx.Response):
+    """The reply parsed as JSON, or a failure naming what came back instead.
+
+    Parsed straight, a 2xx body that is not JSON raised JSONDecodeError
+    before any of the shape checks below ran, and the caller was told
+    "Ollama error: Expecting value: line 1 column 1 (char 0)". The likely
+    cause is the easiest mistake there is, OLLAMA_BASE_URL pointing at
+    something that is not Ollama, and nothing in that message says so.
+    """
+    try:
+        return response.json()
+    except ValueError as e:
+        body = response.text.strip()[:ERROR_DETAIL_LIMIT] or "an empty body"
+        raise RuntimeError(
+            f"{response.request.url} answered with something other than JSON, so it "
+            f"is probably not Ollama: {body}"
+        ) from e
+
+
 class OllamaService:
     """Wraps the Ollama REST API for chat and embeddings.
 
@@ -162,7 +181,24 @@ class OllamaService:
         async with httpx.AsyncClient(timeout=120) as client:
             resp = await client.post(f"{self.base_url}/api/chat", json=payload)
             await raise_for_ollama_status(resp)
-            return resp.json()["message"]["content"]
+            body = ollama_json(resp)
+
+        message = body.get("message") if isinstance(body, dict) else None
+        content = message.get("content") if isinstance(message, dict) else None
+        if not isinstance(content, str):
+            # Ollama reports a failure it only noticed after accepting the
+            # request, a context that overflows being the usual one, in the
+            # body of a 200 rather than as a status: the streaming path
+            # already reads that error field. Indexing straight through
+            # raised KeyError('message'), which reached the caller as
+            # "Ollama error: 'message'" and named nothing at all, and a
+            # content of null got as far as ChatResponse and came back as a
+            # 500 carrying a pydantic validation error.
+            reason = (isinstance(body, dict) and body.get("error")) or (
+                f"the reply held no text: {str(body)[:200]}"
+            )
+            raise RuntimeError(f"Ollama returned no message: {reason}")
+        return content
 
     # ── Embeddings ──────────────────────────────────────────────────────────
 
@@ -175,7 +211,7 @@ class OllamaService:
         async with httpx.AsyncClient(timeout=60) as client:
             resp = await client.post(f"{self.base_url}/api/embeddings", json=payload)
             await raise_for_ollama_status(resp)
-            body = resp.json()
+            body = ollama_json(resp)
 
         embedding = body.get("embedding")
         if not embedding:

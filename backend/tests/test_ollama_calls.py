@@ -196,3 +196,73 @@ async def test_a_refusal_quotes_only_as_much_of_the_body_as_it_needs(respond):
         await ollama_service.embed("hello")
 
     assert len(str(raised.value)) < 300
+
+
+@pytest.mark.asyncio
+async def test_chat_returns_the_content(respond):
+    respond({"message": {"role": "assistant", "content": "hello"}})
+
+    assert await ollama_service.chat([{"role": "user", "content": "hi"}]) == "hello"
+
+
+@pytest.mark.asyncio
+async def test_an_empty_reply_is_content_not_a_failure(respond):
+    # A model can legitimately answer with nothing, so "" is a reply.
+    respond({"message": {"content": ""}})
+
+    assert await ollama_service.chat([{"role": "user", "content": "hi"}]) == ""
+
+
+@pytest.mark.asyncio
+async def test_chat_reports_an_error_the_body_carries_with_a_200(respond):
+    # Ollama answers a context that overflows this way. Indexing straight
+    # through raised KeyError('message'), reaching the caller as
+    # "Ollama error: 'message'", which names nothing.
+    respond({"error": "context length exceeded"})
+
+    with pytest.raises(RuntimeError, match="context length exceeded"):
+        await ollama_service.chat([{"role": "user", "content": "hi"}])
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        pytest.param({}, id="nothing at all"),
+        pytest.param({"message": {}}, id="a message with no content"),
+        pytest.param({"message": None}, id="a null message"),
+        pytest.param({"message": {"content": None}}, id="a null content"),
+        pytest.param(["not", "an object"], id="not an object"),
+    ],
+)
+@pytest.mark.asyncio
+async def test_chat_names_a_reply_it_cannot_read(respond, body):
+    # A null content used to get as far as ChatResponse, whose content is a
+    # str, so the 500 carried a pydantic validation error as its detail.
+    respond(body)
+
+    with pytest.raises(RuntimeError, match="no message"):
+        await ollama_service.chat([{"role": "user", "content": "hi"}])
+
+
+@pytest.mark.parametrize(
+    "call",
+    [
+        pytest.param(lambda: ollama_service.chat([{"role": "user", "content": "hi"}]), id="chat"),
+        pytest.param(lambda: ollama_service.embed("hello"), id="embed"),
+    ],
+)
+@pytest.mark.asyncio
+async def test_a_reply_that_is_not_json_names_the_url(monkeypatch, call):
+    # OLLAMA_BASE_URL pointing at a frontend dev server, which answers 200
+    # with HTML. The parse raised before any shape check, so the caller got
+    # "Ollama error: Expecting value: line 1 column 1 (char 0)".
+    transport = httpx.MockTransport(
+        lambda request: httpx.Response(200, text="<!doctype html><title>Vite</title>")
+    )
+    original = httpx.AsyncClient
+    monkeypatch.setattr(
+        httpx, "AsyncClient", lambda *a, **kw: original(*a, **{**kw, "transport": transport})
+    )
+
+    with pytest.raises(RuntimeError, match="probably not Ollama"):
+        await call()
