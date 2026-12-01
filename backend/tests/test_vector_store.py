@@ -566,3 +566,49 @@ def test_a_chunk_with_an_unusable_vector_does_not_break_loading(tmp_path):
 
     assert len(store.collections["bad"]) == 2
     assert "norm" not in store.collections["bad"][0]
+
+
+CHUNK = {"id": "1", "embedding": [1.0], "document": "hello", "metadata": {"source": "a.txt"}}
+
+
+def test_a_complete_interrupted_save_is_recovered(tmp_path):
+    # A collection saved for the first time has no file to rename over, so a
+    # complete .json.tmp with no .json beside it is the only copy of an
+    # ingest that reported success. Nothing read it, since loading globs
+    # *.json, so it was lost.
+    (tmp_path / "docs.json.tmp").write_text(json.dumps([CHUNK]))
+
+    store = SimpleVectorStore(str(tmp_path))
+
+    assert "docs" in store.collections
+    assert (tmp_path / "docs.json").exists()
+    assert list(tmp_path.glob("*.tmp")) == []
+
+
+def test_a_superseded_temporary_file_is_removed(tmp_path):
+    (tmp_path / "docs.json").write_text(json.dumps([CHUNK]))
+    (tmp_path / "docs.json.tmp").write_text("half written")
+
+    store = SimpleVectorStore(str(tmp_path))
+
+    assert len(store.collections["docs"]) == 1
+    assert list(tmp_path.glob("*.tmp")) == []
+
+
+def test_an_incomplete_temporary_file_is_removed(tmp_path):
+    (tmp_path / "docs.json.tmp").write_text('[{"id": "1", "embed')
+
+    store = SimpleVectorStore(str(tmp_path))
+
+    assert "docs" not in store.collections
+    assert list(tmp_path.glob("*.tmp")) == []
+
+
+def test_recovering_does_not_overwrite_a_written_collection(tmp_path):
+    # The written file is the one a save finished on, so it wins.
+    (tmp_path / "docs.json").write_text(json.dumps([CHUNK, CHUNK]))
+    (tmp_path / "docs.json.tmp").write_text(json.dumps([CHUNK]))
+
+    store = SimpleVectorStore(str(tmp_path))
+
+    assert len(store.collections["docs"]) == 2

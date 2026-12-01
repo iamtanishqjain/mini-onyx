@@ -27,6 +27,11 @@ def file_extension(filename: str) -> str:
     return Path(filename).suffix.lower()
 
 
+def is_collection(loaded: object) -> bool:
+    """Whether parsed JSON has the shape of a collection."""
+    return isinstance(loaded, list) and all(isinstance(c, dict) for c in loaded)
+
+
 def vector_norm(vector: list[float]) -> float:
     return math.sqrt(sum(x * x for x in vector))
 
@@ -83,10 +88,48 @@ class SimpleVectorStore:
         # Readers need no lock: a write publishes by rebinding the collection,
         # so a query holds whichever list it picked up.
         self._lock = threading.Lock()
+        self._resolve_interrupted_saves()
         self._load_all()
 
     def _collection_path(self, name: str) -> Path:
         return self.persist_dir / f"{name}.json"
+
+    def _resolve_interrupted_saves(self):
+        """Deal with what a save that did not finish left behind.
+
+        _save writes beside the collection and renames, so a process that
+        dies in between leaves <name>.json.tmp. Loading globs *.json, so
+        nothing read or removed them and they stayed in the store directory
+        for good. One kind was worse than clutter: a collection being saved
+        for the first time has no file to rename over yet, so a complete
+        .json.tmp with no .json beside it is the only copy of an ingest that
+        otherwise reported success and then vanished.
+        """
+        for tmp in sorted(self.persist_dir.glob("*.json.tmp")):
+            target = tmp.with_suffix("")
+            if target.exists():
+                tmp.unlink(missing_ok=True)
+                logger.warning(
+                    "Removed %s, left by an interrupted save; %s is already written",
+                    tmp.name, target.name,
+                )
+                continue
+
+            try:
+                with open(tmp) as fp:
+                    loaded = json.load(fp)
+            except (json.JSONDecodeError, OSError):
+                loaded = None
+
+            if is_collection(loaded):
+                os.replace(tmp, target)
+                logger.warning(
+                    "Recovered %s from an interrupted save: it held all of %s",
+                    tmp.name, target.name,
+                )
+            else:
+                tmp.unlink(missing_ok=True)
+                logger.warning("Removed %s, an incomplete save", tmp.name)
 
     def _load_all(self):
         for f in self.persist_dir.glob("*.json"):
@@ -104,7 +147,7 @@ class SimpleVectorStore:
             # wrong shape loaded happily and then broke whatever touched it:
             # listing the collections raised AttributeError on a string or a
             # null where a chunk was expected, and answered 500.
-            if not isinstance(loaded, list) or not all(isinstance(c, dict) for c in loaded):
+            if not is_collection(loaded):
                 logger.warning(
                     "Skipping collection %s: expected a list of chunks", f.name
                 )
