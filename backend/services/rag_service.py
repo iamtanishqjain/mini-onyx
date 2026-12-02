@@ -358,6 +358,18 @@ def split_text(text: str, chunk_size: int = 500, overlap: int = 50) -> list[str]
         chunk = text[start:end].strip()
         if chunk:
             chunks.append(chunk)
+        # The window already reached the end of the text, so there is no next
+        # chunk for this one to overlap into. Stepping back by `overlap`
+        # anyway left `start` short of the end, so the loop ran once more and
+        # emitted a chunk made of nothing but the tail of the one just added:
+        # its own embedding call, its own stored vector, and a retrieval hit
+        # competing with the chunk it is a copy of. It happened whenever the
+        # last window had between chunk_size - overlap and chunk_size
+        # characters left to cover, which with the defaults is 50 lengths in
+        # every 450: a 451 character document came apart into 451 characters
+        # and one more chunk holding a single letter.
+        if end >= len(text):
+            break
         # A separator close to the window start makes `end` small, so stepping
         # back by `overlap` would move `start` backwards (even negative) and skip
         # the text in between. Only overlap when it still moves forward.

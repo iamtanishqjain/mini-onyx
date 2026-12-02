@@ -1,3 +1,5 @@
+import pytest
+
 from services.rag_service import split_text
 
 
@@ -121,3 +123,45 @@ def test_a_window_of_only_whitespace_produces_no_chunk():
 
     assert chunks == ["abc", "xyz"]
     assert "" not in chunks
+
+
+def prose(length):
+    """Distinct words, so a repeated chunk is visible as one."""
+    return "".join(f"w{i:04d} " for i in range(length // 6 + 2))[:length]
+
+
+def test_the_last_window_does_not_repeat_itself():
+    # The window already covered the rest of the text, but start still
+    # stepped back by the overlap, landed short of the end and went round
+    # once more. The chunk that came out was nothing but the tail of the one
+    # before it, costing its own embedding call and its own stored vector.
+    chunks = split_text(prose(480), chunk_size=500, overlap=50)
+
+    assert len(chunks) == 1
+
+
+def test_a_document_one_character_over_the_step_is_one_chunk():
+    # 451 came apart into the whole document and a second chunk holding a
+    # single letter.
+    chunks = split_text(prose(451), chunk_size=500, overlap=50)
+
+    assert len(chunks) == 1
+
+
+@pytest.mark.parametrize("length", range(445, 510))
+def test_no_chunk_is_wholly_inside_the_one_before_it(length):
+    # It was not one awkward length: every length from chunk_size - overlap
+    # to chunk_size did it, which recurs every 450 characters.
+    chunks = split_text(prose(length), chunk_size=500, overlap=50)
+
+    assert all(chunks[i] not in chunks[i - 1] for i in range(1, len(chunks)))
+
+
+@pytest.mark.parametrize("length", [449, 451, 480, 500, 700, 901, 950, 1400])
+def test_every_word_survives_the_split(length):
+    # The fix stops a loop early, so the guard against it stopping too early.
+    text = prose(length)
+
+    chunks = split_text(text, chunk_size=500, overlap=50)
+
+    assert [w for w in text.split() if not any(w in c for c in chunks)] == []
