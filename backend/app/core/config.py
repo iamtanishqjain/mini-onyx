@@ -49,6 +49,20 @@ class Settings(BaseSettings):
     # chunk. This bounds how many of them are in flight for a single document,
     # not for the process, so N uploads at once can reach N times this.
     embed_concurrency: int = Field(default=4, ge=1, le=32)
+    # What one document may come apart into. max_upload_mb bounds the bytes
+    # that arrive, which turned out not to bound much: an ingest holds the
+    # vectors for every chunk, the rows built from them, and the whole
+    # collection serialized as one string, and 9.5 MB of text measured 885 MB
+    # held at once, about 42 KB a chunk. So 25 MB is roughly 2.3 GB and the
+    # 200 MB ceiling is roughly 19 GB, both of which end as an OOM kill that
+    # takes every other request with them.
+    #
+    # 5000 chunks is about 210 MB by that measure, and about 50s of embedding
+    # at the default concurrency, so it is close to the practical ceiling on
+    # time as well. With the default chunk size it is some 2.2 MB of text,
+    # around a thousand pages; raising chunk_size raises what fits, and at the
+    # largest chunk size it is nearly 20 MB.
+    max_chunks_per_document: int = Field(default=5000, ge=1, le=50000)
 
     @model_validator(mode="after")
     def _log_level_is_a_real_level(self):

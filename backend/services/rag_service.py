@@ -70,6 +70,10 @@ class EmbeddingMismatchError(ValueError):
     """Raised when a collection and the current embedding model disagree."""
 
 
+class DocumentTooLargeError(ValueError):
+    """Raised for a document that comes apart into more chunks than allowed."""
+
+
 # ── Simple vector store (pure Python, no deps) ───────────────────────────────
 
 class SimpleVectorStore:
@@ -545,6 +549,19 @@ class RAGService:
             settings.chunk_size,
             settings.chunk_overlap,
         )
+        # Checked before embedding, so a document that cannot be stored costs
+        # no model calls. max_upload_mb bounds the bytes that arrive and not
+        # much else: the vectors for every chunk, the rows built from them and
+        # the whole collection serialized as one string are all held at once,
+        # which measured 885 MB for 9.5 MB of text. The 25 MB default worked
+        # out at about 2.3 GB, so the process was killed rather than told.
+        if len(chunks) > settings.max_chunks_per_document:
+            raise DocumentTooLargeError(
+                f"'{filename}' comes apart into {len(chunks)} chunks, over the "
+                f"limit of {settings.max_chunks_per_document}. Raise CHUNK_SIZE "
+                "to make fewer of them, split the document, or raise "
+                "MAX_CHUNKS_PER_DOCUMENT if there is memory for it."
+            )
         embeddings = await ollama_service.embed_batch(chunks)
         # Re-uploading a file replaces its chunks. Appending them left the old
         # copy in place, so retrieval returned the same passage twice and spent

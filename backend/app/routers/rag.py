@@ -13,6 +13,7 @@ from schemas.schemas import (
 from services.rag_service import (
     SUPPORTED_EXTENSIONS,
     CollectionNotFoundError,
+    DocumentTooLargeError,
     EmbeddingMismatchError,
     file_extension,
     rag_service,
@@ -26,7 +27,12 @@ router = APIRouter(prefix="/rag", tags=["rag"])
     response_model=IngestResponse,
     responses={
         400: {"description": "Unsupported file type, or an empty upload."},
-        413: {"description": "Larger than MAX_UPLOAD_MB."},
+        413: {
+            "description": (
+                "Larger than MAX_UPLOAD_MB, or more chunks than "
+                "MAX_CHUNKS_PER_DOCUMENT."
+            )
+        },
         422: unprocessable("The file could not be read, or held no text."),
         500: {"description": "Embedding or storing the document failed."},
     },
@@ -78,6 +84,10 @@ async def ingest_document(
             file_bytes=file_bytes,
             collection_name=collection_name,
         )
+    # Before the ValueError below, which it is one of. The file arrived whole
+    # and reads fine; there is just more of it than this can index.
+    except DocumentTooLargeError as e:
+        raise HTTPException(status_code=413, detail=str(e)) from e
     except ValueError as e:
         raise HTTPException(status_code=422, detail=str(e)) from e
     except Exception as e:

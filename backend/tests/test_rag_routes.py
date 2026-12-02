@@ -516,3 +516,72 @@ def test_an_empty_text_file_names_the_file_without_the_pdf_hint():
     detail = response.json()["detail"]
     assert "blank.txt" in detail
     assert "OCR" not in detail
+
+
+def test_a_document_of_too_many_chunks_is_413_not_an_oom(store, monkeypatch):
+    # MAX_UPLOAD_MB bounds the bytes, which bounded little: an ingest holds a
+    # vector per chunk, the rows built from them and the collection
+    # serialized as one string, and 9.5 MB of text measured 885 MB held at
+    # once. The 25 MB default worked out at about 2.3 GB, so the process was
+    # killed rather than told.
+    from app.core import config
+
+    store()
+    monkeypatch.setattr(config.settings, "chunk_size", 10)
+    monkeypatch.setattr(config.settings, "chunk_overlap", 0)
+    monkeypatch.setattr(config.settings, "max_chunks_per_document", 5)
+
+    response = client.post(
+        "/rag/ingest",
+        files={"file": ("long.txt", b"x" * 400, "text/plain")},
+        data={"collection_name": "docs"},
+    )
+
+    assert response.status_code == 413
+    detail = response.json()["detail"]
+    assert "40 chunks" in detail
+    assert "CHUNK_SIZE" in detail
+
+
+def test_the_limit_is_checked_before_anything_is_embedded(store, monkeypatch):
+    # A document that cannot be stored should not cost a model call first.
+    from app.core import config
+
+    store()
+    calls = []
+
+    async def embed_batch(texts):
+        calls.append(len(texts))
+        return [[1.0] for _ in texts]
+
+    monkeypatch.setattr("services.rag_service.ollama_service.embed_batch", embed_batch)
+    monkeypatch.setattr(config.settings, "chunk_size", 10)
+    monkeypatch.setattr(config.settings, "chunk_overlap", 0)
+    monkeypatch.setattr(config.settings, "max_chunks_per_document", 2)
+
+    response = client.post(
+        "/rag/ingest",
+        files={"file": ("long.txt", b"y" * 200, "text/plain")},
+        data={"collection_name": "docs"},
+    )
+
+    assert response.status_code == 413
+    assert calls == []
+
+
+def test_a_document_inside_the_limit_still_ingests(store, monkeypatch):
+    from app.core import config
+
+    store()
+    monkeypatch.setattr(config.settings, "chunk_size", 10)
+    monkeypatch.setattr(config.settings, "chunk_overlap", 0)
+    monkeypatch.setattr(config.settings, "max_chunks_per_document", 40)
+
+    response = client.post(
+        "/rag/ingest",
+        files={"file": ("long.txt", b"z" * 400, "text/plain")},
+        data={"collection_name": "docs"},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["chunks_added"] == 40
