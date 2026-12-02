@@ -488,6 +488,18 @@ def parse_file(filename: str, file_bytes: bytes) -> str:
     return text
 
 
+def read_and_chunk(
+    filename: str, file_bytes: bytes, chunk_size: int, overlap: int
+) -> list[str]:
+    """Turn an uploaded document into chunks. Pure CPU, no awaiting.
+
+    Kept together so the two of them cost one hop off the event loop rather
+    than two. Splitting is the cheap half: against a 101 KB document it
+    measured 14ms to parsing's 1585ms.
+    """
+    return split_text(parse_file(filename, file_bytes), chunk_size, overlap)
+
+
 # ── RAG Service ───────────────────────────────────────────────────────────────
 
 def sanitize_collection_name(name: str) -> str:
@@ -519,8 +531,20 @@ class RAGService:
         collection_name = sanitize_collection_name(collection_name)
         # parse_file owns the empty case now, since it knows the file name and
         # what kind of file it is, and can say which.
-        raw_text = parse_file(filename, file_bytes)
-        chunks = split_text(raw_text, settings.chunk_size, settings.chunk_overlap)
+        #
+        # Off the loop for the same reason the store write below is. Reading a
+        # document is pure CPU and it is the expensive half of an ingest: a
+        # 101 KB docx of paragraphs and tables measured 1585ms, and it grows
+        # faster than the file does, 41 KB taking 116ms. All of that ran on
+        # the loop thread, so every other request waited it out, a chat
+        # mid-stream included, against an upload limit of 25 MB.
+        chunks = await asyncio.to_thread(
+            read_and_chunk,
+            filename,
+            file_bytes,
+            settings.chunk_size,
+            settings.chunk_overlap,
+        )
         embeddings = await ollama_service.embed_batch(chunks)
         # Re-uploading a file replaces its chunks. Appending them left the old
         # copy in place, so retrieval returned the same passage twice and spent

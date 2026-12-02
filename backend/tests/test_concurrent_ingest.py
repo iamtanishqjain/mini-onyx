@@ -97,3 +97,45 @@ async def test_a_delete_racing_ingests_leaves_a_consistent_store(service):
     else:
         assert path.exists()
         assert len(on_disk(service, "mixed")) == len(collection)
+
+
+@pytest.mark.asyncio
+async def test_reading_a_document_does_not_block_the_event_loop(monkeypatch, tmp_path):
+    # Parsing is pure CPU and ran on the loop thread. A 101 KB docx of
+    # paragraphs and tables measured 1585ms of it, so every other request
+    # waited that out, a chat mid-stream included. Stood in for here by a
+    # parser that takes 200ms, with a heartbeat for the requests it would
+    # have frozen.
+    import time
+
+    monkeypatch.setattr(config.settings, "chroma_persist_dir", str(tmp_path))
+    service = RAGService()
+
+    def slow_parse(filename, file_bytes):
+        time.sleep(0.2)
+        return "a sentence. another sentence."
+
+    async def embed_batch(texts):
+        return [[1.0] for _ in texts]
+
+    monkeypatch.setattr("services.rag_service.parse_file", slow_parse)
+    monkeypatch.setattr("services.rag_service.ollama_service.embed_batch", embed_batch)
+
+    ticks = 0
+
+    async def heartbeat():
+        nonlocal ticks
+        while True:
+            await asyncio.sleep(0.01)
+            ticks += 1
+
+    beat = asyncio.create_task(heartbeat())
+    try:
+        _, added = await service.ingest_document("report.docx", b"payload", "docs")
+    finally:
+        beat.cancel()
+
+    assert added > 0
+    # 200ms of parsing against a 10ms heartbeat. On the loop thread it got
+    # through one tick; off it, most of twenty.
+    assert ticks >= 10, f"the loop only ticked {ticks} times"
