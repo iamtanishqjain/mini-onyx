@@ -62,6 +62,11 @@ def chunk_source(chunk: dict) -> str | None:
     return chunk_metadata(chunk).get("source")
 
 
+def chunk_dimension(chunks: list[dict]) -> int | None:
+    """The vector length these chunks were embedded at, if any says."""
+    return next((len(c["embedding"]) for c in chunks if c.get("embedding")), None)
+
+
 class CollectionNotFoundError(LookupError):
     """Raised for a collection name nothing has ever been ingested into."""
 
@@ -229,10 +234,24 @@ class SimpleVectorStore:
     def _without_source(col: list[dict], source: str) -> list[dict]:
         return [c for c in col if chunk_source(c) != source]
 
+    @staticmethod
+    def _one_model_per_collection(kept: list[dict], rows: list[dict]) -> None:
+        # Both read from stored chunks rather than the embeddings argument,
+        # which _rows has already iterated.
+        stored, arriving = chunk_dimension(kept), chunk_dimension(rows)
+        if stored is not None and arriving is not None and stored != arriving:
+            raise EmbeddingMismatchError(
+                f"the collection holds vectors of length {stored} and these are "
+                f"{arriving} long; the embedding model changed. Re-ingest the "
+                "collection under the new model, or set OLLAMA_EMBED_MODEL back."
+            )
+
     def add(self, name: str, ids, embeddings, documents, metadatas):
         rows = self._rows(ids, embeddings, documents, metadatas)
         with self._lock:
-            self.collections[name] = self.get_or_create(name) + rows
+            kept = self.get_or_create(name)
+            self._one_model_per_collection(kept, rows)
+            self.collections[name] = kept + rows
             self._save(name)
 
     def remove_source(self, name: str, source: str) -> int:
@@ -257,7 +276,11 @@ class SimpleVectorStore:
         """
         rows = self._rows(ids, embeddings, documents, metadatas)
         with self._lock:
-            self.collections[name] = self._without_source(self.get_or_create(name), source) + rows
+            # Checked against what survives the removal, so re-ingesting the
+            # only file in a collection is free to change model.
+            kept = self._without_source(self.get_or_create(name), source)
+            self._one_model_per_collection(kept, rows)
+            self.collections[name] = kept + rows
             self._save(name)
 
     def _cosine_similarity(

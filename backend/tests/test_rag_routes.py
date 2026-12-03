@@ -585,3 +585,57 @@ def test_a_document_inside_the_limit_still_ingests(store, monkeypatch):
 
     assert response.status_code == 200
     assert response.json()["chunks_added"] == 40
+
+
+def test_a_second_model_cannot_be_added_to_a_collection(store):
+    # Mixing vector lengths made the collection unqueryable under either
+    # model, with only a delete to recover.
+    service = store(dimensions=2)
+    client.post(
+        "/rag/ingest",
+        files={"file": ("a.txt", b"first file.", "text/plain")},
+        data={"collection_name": "docs"},
+    )
+    store(dimensions=4)
+
+    response = client.post(
+        "/rag/ingest",
+        files={"file": ("b.txt", b"second file.", "text/plain")},
+        data={"collection_name": "docs"},
+    )
+
+    assert response.status_code == 422
+    assert "embedding model changed" in response.json()["detail"]
+    assert {len(c["embedding"]) for c in service.store.collections["docs"]} == {2}
+
+
+def test_re_ingesting_the_only_file_may_change_model(store):
+    # Its chunks go before the new ones land, so nothing is left to clash.
+    store(dimensions=2)
+    client.post(
+        "/rag/ingest",
+        files={"file": ("a.txt", b"first file.", "text/plain")},
+        data={"collection_name": "docs"},
+    )
+    service = store(dimensions=4)
+
+    response = client.post(
+        "/rag/ingest",
+        files={"file": ("a.txt", b"first file again.", "text/plain")},
+        data={"collection_name": "docs"},
+    )
+
+    assert response.status_code == 200
+    assert {len(c["embedding"]) for c in service.store.collections["docs"]} == {4}
+
+
+def test_a_new_collection_takes_whatever_model_is_set(store):
+    store(dimensions=4)
+
+    response = client.post(
+        "/rag/ingest",
+        files={"file": ("a.txt", b"first file.", "text/plain")},
+        data={"collection_name": "fresh"},
+    )
+
+    assert response.status_code == 200

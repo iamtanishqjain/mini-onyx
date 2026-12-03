@@ -4,7 +4,7 @@ import time
 
 import pytest
 
-from services.rag_service import SimpleVectorStore
+from services.rag_service import EmbeddingMismatchError, SimpleVectorStore
 
 
 def test_a_corrupt_collection_does_not_stop_the_store_loading(tmp_path, caplog):
@@ -612,3 +612,23 @@ def test_recovering_does_not_overwrite_a_written_collection(tmp_path):
     store = SimpleVectorStore(str(tmp_path))
 
     assert len(store.collections["docs"]) == 2
+
+
+def test_a_generator_of_embeddings_is_still_checked(tmp_path):
+    # The check used to read the embeddings argument, which _rows has
+    # already iterated, so a one-shot iterable read as empty and a vector of
+    # the wrong length was stored without a word.
+    store = SimpleVectorStore(str(tmp_path))
+    store.add(name="docs", ids=["1"], embeddings=[[1.0, 0.0]], documents=["a"],
+              metadatas=[{"source": "a.txt"}])
+
+    with pytest.raises(EmbeddingMismatchError):
+        store.add(
+            name="docs",
+            ids=["2"],
+            embeddings=(v for v in [[1.0, 0.0, 0.0, 0.0]]),
+            documents=["b"],
+            metadatas=[{"source": "b.txt"}],
+        )
+
+    assert len(store.collections["docs"]) == 1

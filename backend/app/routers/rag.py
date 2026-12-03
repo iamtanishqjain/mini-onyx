@@ -33,7 +33,10 @@ router = APIRouter(prefix="/rag", tags=["rag"])
                 "MAX_CHUNKS_PER_DOCUMENT."
             )
         },
-        422: unprocessable("The file could not be read, or held no text."),
+        422: unprocessable(
+            "The file could not be read, held no text, or was embedded by a "
+            "different model than the collection."
+        ),
         500: {"description": "Embedding or storing the document failed."},
     },
 )
