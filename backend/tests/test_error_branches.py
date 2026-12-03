@@ -22,7 +22,7 @@ async def test_an_upload_with_no_reported_size_is_still_bounded(monkeypatch):
     from fastapi import HTTPException
 
     from app.core import config
-    from app.routers.rag import ingest_document
+    from app.routers.rag import IngestForm, ingest_document
 
     monkeypatch.setattr(config.settings, "max_upload_mb", 1)
     oversized = UploadFile(
@@ -30,7 +30,7 @@ async def test_an_upload_with_no_reported_size_is_still_bounded(monkeypatch):
     )
 
     with pytest.raises(HTTPException) as raised:
-        await ingest_document(file=oversized, collection_name="docs")
+        await ingest_document(IngestForm(file=oversized, collection_name="docs"))
 
     assert raised.value.status_code == 413
 

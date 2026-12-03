@@ -1,5 +1,7 @@
+from typing import Annotated
 
-from fastapi import APIRouter, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, Form, HTTPException, UploadFile
+from pydantic import Field
 
 from app.core.config import settings
 from app.core.openapi import unprocessable
@@ -9,6 +11,7 @@ from schemas.schemas import (
     IngestResponse,
     QueryRequest,
     QueryResponse,
+    StrictModel,
 )
 from services.rag_service import (
     SUPPORTED_EXTENSIONS,
@@ -20,6 +23,14 @@ from services.rag_service import (
 )
 
 router = APIRouter(prefix="/rag", tags=["rag"])
+
+
+class IngestForm(StrictModel):
+    file: UploadFile
+    # A whitespace name used to be accepted and sanitized into a collection
+    # literally named "___". An empty value still takes the default, since
+    # form parsing cannot tell it from the field being absent.
+    collection_name: str = Field(default="default", min_length=1, pattern=r"\S")
 
 
 @router.post(
@@ -40,17 +51,12 @@ router = APIRouter(prefix="/rag", tags=["rag"])
         500: {"description": "Embedding or storing the document failed."},
     },
 )
-async def ingest_document(
-    file: UploadFile = File(...),
-    # A whitespace name used to be accepted and sanitized into a collection
-    # literally named "___". An empty value still takes the default, since
-    # form parsing cannot tell it from the field being absent.
-    collection_name: str = Form(default="default", min_length=1, pattern=r"\S"),
-):
+async def ingest_document(form: Annotated[IngestForm, Form()]):
     """
     Upload a document (PDF, DOCX, TXT, MD).
     It gets parsed, chunked, embedded via Ollama, and stored in the vector store.
     """
+    file, collection_name = form.file, form.collection_name
     filename = file.filename or "unknown"
 
     if file_extension(filename) not in SUPPORTED_EXTENSIONS:

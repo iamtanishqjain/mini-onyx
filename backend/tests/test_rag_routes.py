@@ -639,3 +639,53 @@ def test_a_new_collection_takes_whatever_model_is_set(store):
     )
 
     assert response.status_code == 200
+
+
+def test_a_misspelled_form_field_is_refused(store):
+    # The same trap StrictModel was added for on the JSON bodies: an unknown
+    # key was dropped, the document went to "default", and the caller was
+    # told it had succeeded.
+    store()
+
+    response = client.post(
+        "/rag/ingest",
+        files={"file": ("a.txt", b"some text here.", "text/plain")},
+        data={"collection_nam": "reports"},
+    )
+
+    assert response.status_code == 422
+    assert response.json()["detail"][0]["type"] == "extra_forbidden"
+
+
+def test_the_spelled_field_still_chooses_the_collection(store):
+    store()
+
+    response = client.post(
+        "/rag/ingest",
+        files={"file": ("a.txt", b"some text here.", "text/plain")},
+        data={"collection_name": "reports"},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["collection_name"] == "reports"
+
+
+def test_padding_parts_no_longer_slip_past_the_upload_limit(store, monkeypatch):
+    # The limit is checked on the part named "file", so a request could carry
+    # any number of other parts and be answered 200. They are still parsed
+    # before this refuses them, so it closes the silent success, not the cost.
+    from app.core import config
+
+    store()
+    monkeypatch.setattr(config.settings, "max_upload_mb", 1)
+    pad = b"x" * (2 * 1024 * 1024)
+
+    response = client.post(
+        "/rag/ingest",
+        files=[
+            ("file", ("a.txt", b"small text.", "text/plain")),
+            ("extra", ("pad.bin", pad, "application/octet-stream")),
+        ],
+    )
+
+    assert response.status_code == 422
