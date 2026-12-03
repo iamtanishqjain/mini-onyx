@@ -98,6 +98,9 @@ class SimpleVectorStore:
                 f"store directory: {e}"
             ) from e
         self.collections: dict = {}
+        # Names whose file is on disk but did not load. Saving one would
+        # destroy it, so _save puts it aside first.
+        self._unloaded: set[str] = set()
         # Writes run off the event loop thread, so they are serialized here.
         # Readers need no lock: a write publishes by rebinding the collection,
         # so a query holds whichever list it picked up.
@@ -155,6 +158,7 @@ class SimpleVectorStore:
                 # whole app from starting. One damaged collection should cost
                 # that collection, not the service.
                 logger.warning("Skipping unreadable collection %s: %s", f.name, e)
+                self._unloaded.add(f.stem)
                 continue
 
             # Parsing was the only check, so a file holding valid JSON of the
@@ -165,6 +169,7 @@ class SimpleVectorStore:
                 logger.warning(
                     "Skipping collection %s: expected a list of chunks", f.name
                 )
+                self._unloaded.add(f.stem)
                 continue
 
             # Chunks written before the norm was kept with the vector have
@@ -183,7 +188,26 @@ class SimpleVectorStore:
 
             self.collections[f.stem] = loaded
 
+    def _set_aside(self, name: str):
+        """Keep a file that did not load, rather than saving over it."""
+        self._unloaded.discard(name)
+        path = self._collection_path(name)
+        if not path.exists():
+            return
+        kept = path.with_suffix(".json.unloaded")
+        n = 1
+        while kept.exists():
+            kept = path.with_suffix(f".json.unloaded.{n}")
+            n += 1
+        os.replace(path, kept)
+        logger.warning(
+            "%s did not load at startup, so it has been kept as %s rather than "
+            "written over", path.name, kept.name,
+        )
+
     def _save(self, name: str):
+        if name in self._unloaded:
+            self._set_aside(name)
         # Write beside the target and rename, so an interrupted save leaves the
         # previous collection intact rather than a half-written file. os.replace
         # is atomic on both POSIX and Windows.
@@ -344,6 +368,7 @@ class SimpleVectorStore:
             if name not in self.collections:
                 return False
             del self.collections[name]
+            self._unloaded.discard(name)
             path = self._collection_path(name)
             path.unlink(missing_ok=True)
             # A save interrupted part way leaves one of these beside the

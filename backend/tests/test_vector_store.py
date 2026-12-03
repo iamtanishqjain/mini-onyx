@@ -614,6 +614,108 @@ def test_recovering_does_not_overwrite_a_written_collection(tmp_path):
     assert len(store.collections["docs"]) == 2
 
 
+def truncated_collection(tmp_path, chunks=300):
+    """A real collection whose file was cut short, as a crash mid-save leaves it."""
+    whole = json.dumps(
+        [{"id": str(i), "embedding": [1.0], "norm": 1.0, "document": f"chunk {i}",
+          "metadata": {"source": "thesis.pdf"}} for i in range(chunks)]
+    )
+    cut = whole[: int(len(whole) * 0.8)]
+    (tmp_path / "docs.json").write_text(cut)
+    return cut
+
+
+def test_a_collection_that_did_not_load_is_kept_not_saved_over(tmp_path):
+    # It was skipped with a warning at startup and then written over by the
+    # next ingest into the same name, so 300 chunks became one.
+    cut = truncated_collection(tmp_path)
+    store = SimpleVectorStore(str(tmp_path))
+    assert "docs" not in store.collections
+
+    store.add(
+        name="docs",
+        ids=["1"],
+        embeddings=[[1.0]],
+        documents=["a note"],
+        metadatas=[{"source": "note.txt"}],
+    )
+
+    assert (tmp_path / "docs.json.unloaded").read_text() == cut
+    assert json.loads((tmp_path / "docs.json").read_text())[0]["document"] == "a note"
+
+
+def test_a_collection_of_the_wrong_shape_is_kept_too(tmp_path):
+    (tmp_path / "docs.json").write_text(json.dumps({"not": "a list"}))
+    store = SimpleVectorStore(str(tmp_path))
+
+    store.add(
+        name="docs",
+        ids=["1"],
+        embeddings=[[1.0]],
+        documents=["a note"],
+        metadatas=[{"source": "note.txt"}],
+    )
+
+    assert json.loads((tmp_path / "docs.json.unloaded").read_text()) == {"not": "a list"}
+
+
+def test_a_second_unloadable_file_does_not_overwrite_the_first(tmp_path):
+    truncated_collection(tmp_path)
+    store = SimpleVectorStore(str(tmp_path))
+    store.add(name="docs", ids=["1"], embeddings=[[1.0]], documents=["one"],
+              metadatas=[{"source": "a.txt"}])
+
+    # The same name goes bad a second time, after a restart.
+    second = truncated_collection(tmp_path, chunks=40)
+    store = SimpleVectorStore(str(tmp_path))
+    store.add(name="docs", ids=["2"], embeddings=[[1.0]], documents=["two"],
+              metadatas=[{"source": "b.txt"}])
+
+    assert (tmp_path / "docs.json.unloaded.1").read_text() == second
+    assert (tmp_path / "docs.json.unloaded").exists()
+
+
+def test_a_kept_file_is_not_loaded_as_a_collection(tmp_path):
+    truncated_collection(tmp_path)
+    store = SimpleVectorStore(str(tmp_path))
+    store.add(name="docs", ids=["1"], embeddings=[[1.0]], documents=["one"],
+              metadatas=[{"source": "a.txt"}])
+
+    reopened = SimpleVectorStore(str(tmp_path))
+
+    assert list(reopened.collections) == ["docs"]
+    assert len(reopened.collections["docs"]) == 1
+
+
+def test_deleting_a_collection_that_did_not_load_keeps_nothing_behind(tmp_path):
+    # The delete already removed the file, so a later save has nothing to set
+    # aside and must not go looking for it.
+    truncated_collection(tmp_path)
+    store = SimpleVectorStore(str(tmp_path))
+    store.collections["docs"] = []
+
+    assert store.delete_collection("docs") is True
+
+    store.add(name="docs", ids=["1"], embeddings=[[1.0]], documents=["one"],
+              metadatas=[{"source": "a.txt"}])
+
+    assert not (tmp_path / "docs.json.unloaded").exists()
+    assert len(store.collections["docs"]) == 1
+
+
+def test_a_kept_file_removed_under_the_store_is_not_chased(tmp_path):
+    # Clearing the store directory by hand between the failed load and the
+    # next ingest leaves nothing to set aside.
+    truncated_collection(tmp_path)
+    store = SimpleVectorStore(str(tmp_path))
+    (tmp_path / "docs.json").unlink()
+
+    store.add(name="docs", ids=["1"], embeddings=[[1.0]], documents=["one"],
+              metadatas=[{"source": "a.txt"}])
+
+    assert not (tmp_path / "docs.json.unloaded").exists()
+
+
 def test_a_generator_of_embeddings_is_still_checked(tmp_path):
     # The check used to read the embeddings argument, which _rows has
     # already iterated, so a one-shot iterable read as empty and a vector of
@@ -630,5 +732,4 @@ def test_a_generator_of_embeddings_is_still_checked(tmp_path):
             documents=["b"],
             metadatas=[{"source": "b.txt"}],
         )
-
     assert len(store.collections["docs"]) == 1
