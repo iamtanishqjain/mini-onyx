@@ -101,3 +101,43 @@ def test_a_store_that_went_away_shows_as_degraded(ollama_up, monkeypatch, tmp_pa
     assert response.status_code == 200
     assert body["store_writable"] is False
     assert body["status"] == "degraded"
+
+
+def test_health_names_a_collection_that_did_not_load(ollama_up, monkeypatch, tmp_path):
+    # Its only sign was a warning at startup, so a collection missing from
+    # /rag/collections looked no different from one never created.
+    import json
+
+    from app.core import config
+    from app.routers import health as health_route
+    from services.rag_service import RAGService
+
+    whole = json.dumps(
+        [{"id": "1", "embedding": [1.0], "norm": 1.0, "document": "a",
+          "metadata": {"source": "thesis.pdf"}}]
+    )
+    (tmp_path / "thesis.json").write_text(whole[: len(whole) - 20])
+    (tmp_path / "notes.json").write_text(whole)
+    monkeypatch.setattr(config.settings, "chroma_persist_dir", str(tmp_path))
+    monkeypatch.setattr(health_route, "rag_service", RAGService())
+
+    response = client.get("/health")
+    body = response.json()
+
+    assert response.status_code == 200
+    assert body["collections_unloaded"] == ["thesis"]
+    assert body["status"] == "degraded"
+
+
+def test_health_is_ok_when_every_collection_loaded(ollama_up, monkeypatch, tmp_path):
+    from app.core import config
+    from app.routers import health as health_route
+    from services.rag_service import RAGService
+
+    monkeypatch.setattr(config.settings, "chroma_persist_dir", str(tmp_path))
+    monkeypatch.setattr(health_route, "rag_service", RAGService())
+
+    body = client.get("/health").json()
+
+    assert body["collections_unloaded"] == []
+    assert body["status"] == "ok"

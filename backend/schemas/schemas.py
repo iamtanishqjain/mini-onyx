@@ -130,6 +130,9 @@ class HealthResponse(BaseModel):
     # process was only visible as a 500 on the next upload.
     store_path: str
     store_writable: bool
+    # Collections whose file is on disk but did not load. The only sign used
+    # to be a warning at startup.
+    collections_unloaded: list[str] = []
     chat_model: str
     embed_model: str
     version: str

@@ -221,6 +221,10 @@ class SimpleVectorStore:
             fp.write(payload)
         os.replace(tmp, path)
 
+    def unloaded(self) -> set[str]:
+        """Collections whose file is on disk but could not be read."""
+        return set(self._unloaded)
+
     def is_writable(self) -> bool:
         """Whether the directory the collections live in can still be written.
 
@@ -666,9 +670,13 @@ class RAGService:
     def list_collections(self):
         return self.store.list_collections()
 
-    def store_status(self) -> tuple[str, bool]:
-        """Where the collections live, and whether that is still writable."""
-        return str(self.store.persist_dir), self.store.is_writable()
+    def store_status(self) -> tuple[str, bool, list[str]]:
+        """Where the collections live, whether it is writable, what did not load."""
+        return (
+            str(self.store.persist_dir),
+            self.store.is_writable(),
+            sorted(self.store.unloaded()),
+        )
 
     async def delete_collection(self, name):
         # Takes the same lock the writes do, so on the loop thread it would
