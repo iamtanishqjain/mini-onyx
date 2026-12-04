@@ -4,6 +4,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.core.config import settings
+from app.middleware.body_limit import FRAMING_ALLOWANCE, LimitRequestBody
 from app.routers import chat, health, models, rag
 
 logger = logging.getLogger(__name__)
@@ -14,6 +15,17 @@ app = FastAPI(
     description="Mini Onyx — Open Source AI Platform (local, free, self-hosted)",
     docs_url="/docs",
     redoc_url="/redoc",
+)
+
+# ── Request size ─────────────────────────────────────────────────────────────
+# Added before CORS so that CORS wraps it: add_middleware prepends, so the
+# last one added is the outermost. Outside CORS its 413 was the only response
+# in the app without Access-Control-Allow-Origin, and a browser blocked it
+# rather than showing the limit it names. CORS reads headers and never the
+# body, so this still runs ahead of anything parsing one.
+app.add_middleware(
+    LimitRequestBody,
+    max_bytes=settings.max_upload_mb * 1024 * 1024 + FRAMING_ALLOWANCE,
 )
 
 # ── CORS ─────────────────────────────────────────────────────────────────────

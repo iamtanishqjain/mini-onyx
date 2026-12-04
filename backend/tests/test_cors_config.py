@@ -82,3 +82,28 @@ def test_an_unlisted_origin_gets_no_cors_headers(monkeypatch):
     response = client.get("/health", headers={"Origin": "https://evil.example"})
 
     assert response.headers.get("access-control-allow-origin") is None
+
+
+def test_an_oversized_body_is_refused_with_cors_headers(monkeypatch):
+    # The body limit sits inside CORS so the 413 passes back out through it.
+    # Outside, it was the one response in the app with no
+    # Access-Control-Allow-Origin, and a browser blocked it rather than
+    # showing the limit it names.
+    from fastapi.testclient import TestClient
+
+    from app.core import config
+
+    monkeypatch.setattr(config.settings, "max_upload_mb", 1)
+    client = TestClient(
+        build_app_with_origins(monkeypatch, '["http://localhost:3000"]')
+    )
+
+    response = client.post(
+        "/rag/ingest",
+        files={"file": ("a.txt", b"x" * (3 * 1024 * 1024), "text/plain")},
+        headers={"Origin": "http://localhost:3000"},
+    )
+
+    assert response.status_code == 413
+    assert response.headers["access-control-allow-origin"] == "http://localhost:3000"
+    assert "MAX_UPLOAD_MB" in response.json()["detail"]
