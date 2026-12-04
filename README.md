@@ -207,24 +207,27 @@ curl -X POST http://localhost:8000/rag/ingest \
 
 ```env
 # backend/.env
+# Ollama settings
 OLLAMA_BASE_URL=http://localhost:11434
 OLLAMA_CHAT_MODEL=llama3
 OLLAMA_EMBED_MODEL=nomic-embed-text
 
-# CRITICAL, ERROR, WARNING, INFO or DEBUG
-LOG_LEVEL=INFO
-
-# Where the vector store keeps its collections
+# ChromaDB settings
 CHROMA_PERSIST_DIR=./chroma_db
 
-# Browser origins allowed to call the API. A JSON array, or a plain
-# comma-separated list such as http://localhost:3000,http://127.0.0.1:3000
+# App settings
+APP_TITLE=Mini Onyx
+APP_VERSION=0.1.0
+# CRITICAL, ERROR, WARNING, INFO or DEBUG
+LOG_LEVEL=INFO
 CORS_ORIGINS=["http://localhost:3000","http://127.0.0.1:3000"]
 
+# Upload settings
 # Largest document /rag/ingest will accept, up to 200. The body is held
 # in memory to be parsed, so this is the floor on what one request costs.
 MAX_UPLOAD_MB=25
 
+# RAG settings
 # CHUNK_OVERLAP can be at most half of CHUNK_SIZE: chunking steps forward by
 # the difference, so a larger overlap barely advances. CHUNK_SIZE and RAG_TOP_K
 # multiply into the prompt a chat is grounded on, so both are capped:
@@ -236,6 +239,14 @@ RAG_TOP_K=5
 # How many chunks of one document are embedded at a time. Ollama has no
 # batch endpoint, so this is per document, not per process.
 EMBED_CONCURRENCY=4
+
+# What one document may come apart into, up to 50000. MAX_UPLOAD_MB bounds
+# the bytes that arrive and little else: an ingest holds a vector per chunk,
+# the rows built from them and the whole collection serialized as one string,
+# which measured 885 MB for 9.5 MB of text. 5000 chunks is about 210 MB of
+# that, and about 2.2 MB of text at the default CHUNK_SIZE. Raise CHUNK_SIZE
+# to fit a longer document under the same limit.
+MAX_CHUNKS_PER_DOCUMENT=5000
 ```
 
 These are checked when the app starts, so a bad value fails straight away with a message naming the setting instead of turning up later as strange behaviour.

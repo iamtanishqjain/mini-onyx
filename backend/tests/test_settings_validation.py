@@ -67,18 +67,44 @@ def test_a_sensible_chunk_size_is_still_accepted():
     assert Settings(chunk_size=1500).chunk_size == 1500
 
 
+def example_env() -> str:
+    import pathlib
+
+    return (pathlib.Path(__file__).parent.parent / ".env.example").read_text()
+
+
+def readme_env_block(readme: str) -> str:
+    """The one ```env block a README shows, without the filename line."""
+    import pathlib
+
+    repo = pathlib.Path(__file__).resolve().parents[2]
+    text = (repo / readme).read_text(encoding="utf-8")
+    parts = text.split("```env\n")
+    assert len(parts) == 2, f"{readme} has {len(parts) - 1} env blocks"
+    return parts[1].split("```")[0].replace("# backend/.env\n", "", 1)
+
+
 def test_every_setting_appears_in_the_example_env():
     # start.sh copies .env.example to .env on a first run, so a setting
     # missing from it is one nobody discovers. EMBED_CONCURRENCY was.
-    import pathlib
     import re
 
-    example = (pathlib.Path(__file__).parent.parent / ".env.example").read_text()
-    documented = set(re.findall(r"^([A-Z_]+)=", example, re.MULTILINE))
+    documented = set(re.findall(r"^([A-Z_]+)=", example_env(), re.MULTILINE))
     actual = {name.upper() for name in Settings.model_fields}
 
     assert actual - documented == set(), "settings missing from .env.example"
     assert documented - actual == set(), ".env.example names settings that do not exist"
+
+
+@pytest.mark.parametrize("readme", ["README.md", "backend/README.md"])
+def test_the_readme_env_block_matches_the_example(readme):
+    # Both READMEs print the block as the contents of backend/.env, so each
+    # is another copy of the file and each drifted. Comparing the whole block
+    # rather than the names, since a stale comment misleads as readily as a
+    # missing line.
+    assert readme_env_block(readme).strip() == example_env().strip(), (
+        f"{readme} no longer matches backend/.env.example"
+    )
 
 
 def test_an_overlap_above_half_the_chunk_is_rejected():
