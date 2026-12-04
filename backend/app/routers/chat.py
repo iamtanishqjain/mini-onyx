@@ -80,6 +80,8 @@ async def prepare_messages(request: ChatRequest):
             # Uncaught here it left the route raising, so the caller got a
             # bare 500 with nothing saying what to change.
             raise HTTPException(status_code=422, detail=str(e)) from e
+        except Exception as e:
+            raise HTTPException(status_code=500, detail=f"Retrieval failed: {e}") from e
 
     if context:
         system_content = RAG_SYSTEM_PROMPT.format(context=context)
@@ -109,6 +111,7 @@ async def prepare_messages(request: ChatRequest):
         },
         404: {"description": "No such collection."},
         422: unprocessable("The collection was built by a different embedding model."),
+        500: {"description": "Retrieval failed before the stream could start."},
     },
 )
 async def chat_stream(request: ChatRequest):
@@ -171,7 +174,7 @@ async def chat_stream(request: ChatRequest):
     responses={
         404: {"description": "No such collection."},
         422: unprocessable("The collection was built by a different embedding model."),
-        500: {"description": "The model call failed."},
+        500: {"description": "Retrieval or the model call failed."},
     },
 )
 async def chat(request: ChatRequest):

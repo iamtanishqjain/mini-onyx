@@ -362,3 +362,63 @@ def test_the_non_streaming_endpoint_returns_what_it_retrieved(monkeypatch):
     assert body["content"] == "grounded answer"
     assert [s["metadata"]["source"] for s in body["sources"]] == ["a.txt"]
     assert body["sources"][0]["score"] == 0.9
+
+
+def rag_request():
+    return {
+        "messages": [{"role": "user", "content": "hi"}],
+        "use_rag": True,
+        "collection_name": "docs",
+    }
+
+
+def failing_retrieval(monkeypatch, error):
+    from app.routers import chat
+
+    async def build_context(query_text, collection_name, top_k):
+        raise error
+
+    monkeypatch.setattr(chat.rag_service, "build_context", build_context)
+
+
+def test_a_retrieval_failure_says_why_on_the_plain_endpoint(monkeypatch):
+    # Retrieval runs before the try that wraps the model call, so an Ollama
+    # that went down between the ingest and the chat came back as a bare
+    # "Internal Server Error" with the reason dropped.
+    failing_retrieval(monkeypatch, RuntimeError("Ollama answered 404: model gone"))
+
+    response = client.post("/chat/", json=rag_request())
+
+    assert response.status_code == 500
+    assert "model gone" in response.json()["detail"]
+
+
+def test_a_retrieval_failure_says_why_on_the_stream(monkeypatch):
+    # Worse here: a client expecting server-sent events got a plain 500 with
+    # no body at all.
+    failing_retrieval(monkeypatch, RuntimeError("Ollama answered 404: model gone"))
+
+    response = client.post("/chat/stream", json=rag_request())
+
+    assert response.status_code == 500
+    assert "model gone" in response.json()["detail"]
+
+
+def test_a_missing_collection_is_still_a_404(monkeypatch):
+    from services.rag_service import CollectionNotFoundError
+
+    failing_retrieval(monkeypatch, CollectionNotFoundError("Collection 'docs' not found."))
+
+    response = client.post("/chat/", json=rag_request())
+
+    assert response.status_code == 404
+
+
+def test_a_model_mismatch_is_still_a_422(monkeypatch):
+    from services.rag_service import EmbeddingMismatchError
+
+    failing_retrieval(monkeypatch, EmbeddingMismatchError("different embedding model"))
+
+    response = client.post("/chat/", json=rag_request())
+
+    assert response.status_code == 422
