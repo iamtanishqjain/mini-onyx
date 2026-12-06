@@ -471,6 +471,28 @@ def test_deleting_clears_a_temporary_file_left_by_an_interrupted_save(store):
     assert not leftover.exists()
 
 
+def test_deleting_a_collection_that_did_not_load_answers_200(monkeypatch, tmp_path):
+    # /health names it, and delete was the obvious next step: it answered
+    # "not found", so the file stayed and /health stayed degraded.
+    import json
+
+    from app.core import config
+    from services.rag_service import RAGService
+
+    whole = json.dumps([{"id": "1", "embedding": [1.0], "norm": 1.0,
+                         "document": "a", "metadata": {"source": "a.txt"}}])
+    (tmp_path / "docs.json").write_text(whole[:-20])
+    monkeypatch.setattr(config.settings, "chroma_persist_dir", str(tmp_path))
+    service = RAGService()
+    monkeypatch.setattr(rag_routes, "rag_service", service)
+
+    response = client.delete("/rag/collections/docs")
+
+    assert response.status_code == 200
+    assert service.store_status()[2] == []
+    assert not (tmp_path / "docs.json").exists()
+
+
 def test_deleting_one_collection_leaves_the_others(store):
     service = store()
     chunks(service, "keep", [1.0])

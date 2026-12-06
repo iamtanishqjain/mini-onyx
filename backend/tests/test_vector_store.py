@@ -687,6 +687,26 @@ def test_a_kept_file_is_not_loaded_as_a_collection(tmp_path):
     assert len(reopened.collections["docs"]) == 1
 
 
+def test_a_collection_that_did_not_load_can_be_deleted(tmp_path):
+    # It was the one state with no way out: not listed, not loaded, and
+    # delete answered "not found", so the file stayed and /health stayed
+    # degraded until someone went into the store directory by hand.
+    truncated_collection(tmp_path)
+    store = SimpleVectorStore(str(tmp_path))
+    assert store.unloaded() == {"docs"}
+
+    assert store.delete_collection("docs") is True
+
+    assert store.unloaded() == set()
+    assert not (tmp_path / "docs.json").exists()
+
+
+def test_deleting_a_collection_that_is_not_there_is_still_a_miss(tmp_path):
+    store = SimpleVectorStore(str(tmp_path))
+
+    assert store.delete_collection("docs") is False
+
+
 def test_deleting_a_collection_that_did_not_load_keeps_nothing_behind(tmp_path):
     # The delete already removed the file, so a later save has nothing to set
     # aside and must not go looking for it.

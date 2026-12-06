@@ -369,9 +369,11 @@ class SimpleVectorStore:
 
     def delete_collection(self, name: str) -> bool:
         with self._lock:
-            if name not in self.collections:
+            # One whose file did not load is not in self.collections, so this
+            # answered "not found" and left /health at degraded for good.
+            if name not in self.collections and name not in self._unloaded:
                 return False
-            del self.collections[name]
+            self.collections.pop(name, None)
             self._unloaded.discard(name)
             path = self._collection_path(name)
             path.unlink(missing_ok=True)
