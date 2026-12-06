@@ -38,6 +38,37 @@ def test_malformed_json_names_the_setting():
         s.cors_origins_list
 
 
+@pytest.mark.parametrize(
+    "value",
+    [
+        pytest.param('["http://localhost:3000/"]', id="a trailing slash"),
+        pytest.param('["http://localhost:3000/app"]', id="a path"),
+        pytest.param('["https://*.example.com"]', id="a wildcard subdomain"),
+        pytest.param('["localhost:3000"]', id="no scheme"),
+        pytest.param("localhost:3000", id="no scheme, comma separated"),
+        pytest.param("[3000]", id="not a string"),
+    ],
+)
+def test_an_origin_a_browser_cannot_send_is_refused(value):
+    # CORS compares the Origin header against these exactly, so each of
+    # these started the app and then blocked every browser request, with
+    # nothing to see outside the browser's own console.
+    with pytest.raises(ValueError, match="CORS_ORIGINS"):
+        settings_with(value).cors_origins_list
+
+
+def test_the_two_words_a_browser_does_send_are_kept():
+    # "null" comes from a sandboxed frame or a file:// page, and the wildcard
+    # is Starlette's own.
+    assert settings_with('["*","null"]').cors_origins_list == ["*", "null"]
+
+
+def test_a_port_and_a_scheme_other_than_http_are_fine():
+    assert settings_with('["https://app.example:8443"]').cors_origins_list == [
+        "https://app.example:8443"
+    ]
+
+
 def build_app_with_origins(monkeypatch, value):
     """Rebuild the app, since the middleware is wired at import time."""
     import importlib

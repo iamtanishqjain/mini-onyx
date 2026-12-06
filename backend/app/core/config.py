@@ -1,8 +1,32 @@
 import json
 import logging
+import re
 
 from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+# What a browser puts in Origin: a scheme, then the host and the port, and
+# nothing after it. "null" is the one word it sends instead, from a sandboxed
+# frame or a file:// page.
+ORIGIN = re.compile(r"[a-zA-Z][a-zA-Z0-9+.-]*://[^/?#\s*]+")
+
+
+def check_origin(origin: object) -> None:
+    """Refuse an origin CORS can never match, rather than never matching it.
+
+    Starlette compares the Origin header against the list exactly, so a
+    trailing slash, a missing scheme or a wildcard subdomain is not a near
+    miss: the app starts, every browser request is blocked, and the only sign
+    is in the console of whoever is using the frontend.
+    """
+    if origin in ("*", "null"):
+        return
+    if not isinstance(origin, str) or not ORIGIN.fullmatch(origin):
+        raise ValueError(
+            f"CORS_ORIGINS holds {origin!r}, which is not an origin a browser "
+            "can send: it wants scheme://host[:port], with no trailing slash, "
+            "no path and no wildcard in the host"
+        )
 
 
 class Settings(BaseSettings):
@@ -101,10 +125,14 @@ class Settings(BaseSettings):
             return []
         if raw.startswith("["):
             try:
-                return json.loads(raw)
+                origins = json.loads(raw)
             except json.JSONDecodeError as e:
                 raise ValueError(f"CORS_ORIGINS is not valid JSON: {e}") from e
-        return [origin.strip() for origin in raw.split(",") if origin.strip()]
+        else:
+            origins = [origin.strip() for origin in raw.split(",") if origin.strip()]
+        for origin in origins:
+            check_origin(origin)
+        return origins
 
 
 settings = Settings()
