@@ -20,6 +20,20 @@ HEALTH_PROBE_TIMEOUT = 2
 # the model's reply belongs.
 ERROR_DETAIL_LIMIT = 200
 
+# One TLS context, built once, for every call to Ollama. Left to itself httpx
+# builds one per client, and building it reads and parses certifi's CA bundle:
+# 377ms a client against 1.1ms with a context handed in, paid whatever the
+# scheme, so a plain http:// Ollama paid it too. Every call here opens its own
+# client and a document is one embed call per chunk, so it was most of what an
+# ingest cost: 400 chunks against a server answering instantly took 155.9s,
+# and 0.85s with this.
+SSL_CONTEXT = httpx.create_ssl_context()
+
+
+def ollama_client(timeout: float) -> httpx.AsyncClient:
+    """A client for talking to Ollama. Every call here goes through this."""
+    return httpx.AsyncClient(timeout=timeout, verify=SSL_CONTEXT)
+
 
 async def raise_for_ollama_status(response: httpx.Response) -> None:
     """Fail a call that Ollama refused, saying what Ollama said about it.
@@ -100,7 +114,7 @@ class OllamaService:
         is deliberate here: a health endpoint has to answer.
         """
         try:
-            async with httpx.AsyncClient(timeout=HEALTH_PROBE_TIMEOUT) as client:
+            async with ollama_client(HEALTH_PROBE_TIMEOUT) as client:
                 resp = await client.get(f"{self.base_url}/api/tags")
         except httpx.TimeoutException:
             return False, f"no answer within {HEALTH_PROBE_TIMEOUT}s at {self.base_url}"
@@ -114,7 +128,7 @@ class OllamaService:
     # ── Available models ────────────────────────────────────────────────────
 
     async def list_models(self) -> list[dict]:
-        async with httpx.AsyncClient(timeout=10) as client:
+        async with ollama_client(10) as client:
             resp = await client.get(f"{self.base_url}/api/tags")
             # Left to httpx, unlike the calls below: the models route maps
             # HTTPStatusError to a 502 that names the status, and a listing
@@ -138,7 +152,7 @@ class OllamaService:
             "messages": messages,
             "stream": True,
         }
-        async with httpx.AsyncClient(timeout=120) as client, client.stream(
+        async with ollama_client(120) as client, client.stream(
             "POST",
             f"{self.base_url}/api/chat",
             json=payload,
@@ -178,7 +192,7 @@ class OllamaService:
             "messages": messages,
             "stream": False,
         }
-        async with httpx.AsyncClient(timeout=120) as client:
+        async with ollama_client(120) as client:
             resp = await client.post(f"{self.base_url}/api/chat", json=payload)
             await raise_for_ollama_status(resp)
             body = ollama_json(resp)
@@ -208,7 +222,7 @@ class OllamaService:
             "model": self.embed_model,
             "prompt": text,
         }
-        async with httpx.AsyncClient(timeout=60) as client:
+        async with ollama_client(60) as client:
             resp = await client.post(f"{self.base_url}/api/embeddings", json=payload)
             await raise_for_ollama_status(resp)
             body = ollama_json(resp)

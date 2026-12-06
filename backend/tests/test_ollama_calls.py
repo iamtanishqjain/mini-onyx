@@ -3,7 +3,7 @@ import asyncio
 import httpx
 import pytest
 
-from services.ollama_service import ollama_service
+from services.ollama_service import SSL_CONTEXT, ollama_service
 
 
 @pytest.fixture
@@ -143,6 +143,7 @@ async def test_ingest_embeds_through_embed_batch(monkeypatch, tmp_path):
 
 
 NOT_PULLED = "model 'llama3' not found, try pulling it first"
+HI = [{"role": "user", "content": "hi"}]
 
 
 @pytest.mark.asyncio
@@ -266,3 +267,41 @@ async def test_a_reply_that_is_not_json_names_the_url(monkeypatch, call):
 
     with pytest.raises(RuntimeError, match="probably not Ollama"):
         await call()
+
+
+async def drain_stream():
+    return [chunk async for chunk in ollama_service.chat_stream(HI)]
+
+
+@pytest.mark.parametrize(
+    "call",
+    [
+        pytest.param(ollama_service.probe, id="probe"),
+        pytest.param(ollama_service.list_models, id="list_models"),
+        pytest.param(lambda: ollama_service.chat(HI), id="chat"),
+        pytest.param(drain_stream, id="chat_stream"),
+        pytest.param(lambda: ollama_service.embed("hello"), id="embed"),
+    ],
+)
+@pytest.mark.asyncio
+async def test_every_call_is_handed_the_one_tls_context(monkeypatch, call):
+    # Without it httpx builds a context per client, which reads and parses
+    # certifi's CA bundle each time: 377ms a client here, and an ingest is one
+    # embed call per chunk.
+    handed = []
+    original = httpx.AsyncClient
+    transport = httpx.MockTransport(
+        lambda request: httpx.Response(
+            200, json={"models": [], "message": {"content": "hi"}, "embedding": [1.0]}
+        )
+    )
+
+    def client(*args, **kwargs):
+        handed.append(kwargs.get("verify"))
+        return original(*args, **{**kwargs, "transport": transport})
+
+    monkeypatch.setattr(httpx, "AsyncClient", client)
+
+    await call()
+
+    assert handed == [SSL_CONTEXT]
