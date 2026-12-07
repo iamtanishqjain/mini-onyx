@@ -97,3 +97,42 @@ async def test_a_refused_stream_carries_what_ollama_said(stream_body):
 
     with pytest.raises(RuntimeError, match="try pulling it first"):
         await collect()
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        pytest.param("<!doctype html><title>Vite</title>", id="html, not Ollama"),
+        pytest.param("", id="an empty body"),
+        pytest.param(ndjson(None), id="a null line"),
+        pytest.param(ndjson("hello"), id="a bare string line"),
+        pytest.param(ndjson({"message": None}), id="a null message"),
+        pytest.param(ndjson({"message": {"content": ["a", "b"]}}), id="content that is not text"),
+    ],
+)
+@pytest.mark.asyncio
+async def test_a_stream_holding_no_reply_says_so(stream_body, body):
+    # Every one of these ended the stream with no tokens and no error, so the
+    # caller showed an empty reply with nothing to say why. The last three
+    # raised AttributeError on .get instead, which reached the caller as one
+    # SSE error event about NoneType.
+    stream_body(body)
+
+    with pytest.raises(RuntimeError, match="never said it had finished"):
+        await collect()
+
+
+@pytest.mark.asyncio
+async def test_the_body_is_quoted_when_nothing_in_it_could_be_read(stream_body):
+    stream_body("<!doctype html><title>Vite</title>")
+
+    with pytest.raises(RuntimeError, match="Vite"):
+        await collect()
+
+
+@pytest.mark.asyncio
+async def test_an_empty_reply_that_says_it_is_done_is_a_reply(stream_body):
+    # The same as the non-streaming path, where "" is content and not a fault.
+    stream_body(ndjson({"message": {"content": ""}, "done": True}))
+
+    assert await collect() == []

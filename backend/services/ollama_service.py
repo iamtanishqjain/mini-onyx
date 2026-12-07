@@ -30,6 +30,15 @@ ERROR_DETAIL_LIMIT = 200
 SSL_CONTEXT = httpx.create_ssl_context()
 
 
+def no_reply_streamed(response: httpx.Response, unreadable: str | None) -> RuntimeError:
+    """A stream that held no text and never said it had finished."""
+    quote = (unreadable or "").strip()[:ERROR_DETAIL_LIMIT]
+    return RuntimeError(
+        f"{response.request.url} streamed no reply and never said it had "
+        f"finished{': ' + quote if quote else ''}"
+    )
+
+
 def ollama_client(timeout: float) -> httpx.AsyncClient:
     """A client for talking to Ollama. Every call here goes through this."""
     return httpx.AsyncClient(timeout=timeout, verify=SSL_CONTEXT)
@@ -152,6 +161,8 @@ class OllamaService:
             "messages": messages,
             "stream": True,
         }
+        answered = False
+        unreadable = None
         async with ollama_client(120) as client, client.stream(
             "POST",
             f"{self.base_url}/api/chat",
@@ -164,6 +175,13 @@ class OllamaService:
                 try:
                     data = json.loads(line)
                 except json.JSONDecodeError:
+                    unreadable = unreadable or line
+                    continue
+                # A bare string or a null parses happily and then raised
+                # AttributeError on .get, reaching the caller as an SSE error
+                # event reading "'NoneType' object has no attribute 'get'".
+                if not isinstance(data, dict):
+                    unreadable = unreadable or line
                     continue
 
                 # Ollama reports a mid-stream failure, a model that will not
@@ -174,11 +192,24 @@ class OllamaService:
                 if data.get("error"):
                     raise RuntimeError(f"Ollama: {data['error']}")
 
-                content = data.get("message", {}).get("content", "")
-                if content:
+                # Guarded like the non-streaming path: a null message raised
+                # here, and a content that was not text was streamed on as is.
+                message = data.get("message")
+                content = message.get("content") if isinstance(message, dict) else None
+                if isinstance(content, str) and content:
+                    answered = True
                     yield content
                 if data.get("done"):
+                    answered = True
                     break
+
+        # No text, and nothing saying the model had finished either. With
+        # OLLAMA_BASE_URL pointing at something that is not Ollama, which
+        # answers 200 with HTML, every line is skipped, so the stream ended
+        # with no tokens and no error: an empty reply with nothing to say why.
+        # A done line carrying no text is still a reply.
+        if not answered:
+            raise no_reply_streamed(response, unreadable)
 
     # ── Chat (non-streaming, returns full response) ─────────────────────────
 
