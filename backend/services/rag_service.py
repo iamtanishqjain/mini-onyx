@@ -642,7 +642,13 @@ class RAGService:
         if collection_name not in self.store.collections:
             raise CollectionNotFoundError(f"Collection '{collection_name}' not found.")
         query_emb = await ollama_service.embed(query_text)
-        results = self.store.query(collection_name, query_emb, top_k)
+        # Scoring walks the whole collection in pure Python: 119ms for 3,000
+        # chunks of 768 numbers and 1.76s for 30,000. On the loop thread that
+        # froze every other request, which is what parsing and saving were
+        # moved off it for.
+        results = await asyncio.to_thread(
+            self.store.query, collection_name, query_emb, top_k
+        )
         return [
             DocumentChunk(
                 id=item["id"],

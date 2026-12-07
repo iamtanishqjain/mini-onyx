@@ -139,3 +139,42 @@ async def test_reading_a_document_does_not_block_the_event_loop(monkeypatch, tmp
     # 200ms of parsing against a 10ms heartbeat. On the loop thread it got
     # through one tick; off it, most of twenty.
     assert ticks >= 10, f"the loop only ticked {ticks} times"
+
+
+@pytest.mark.asyncio
+async def test_scoring_a_query_does_not_block_the_event_loop(monkeypatch, tmp_path):
+    # Cosine similarity against every chunk, in pure Python, on the loop
+    # thread: 1.76s for a 30,000 chunk collection of 768 number vectors, which
+    # is six documents at the chunk limit. Stood in for here by scoring that
+    # takes 200ms, with a heartbeat for the requests it would have frozen.
+    import time
+
+    monkeypatch.setattr(config.settings, "chroma_persist_dir", str(tmp_path))
+    service = RAGService()
+    service.store.collections["docs"] = []
+
+    async def embed(text):
+        return [1.0]
+
+    def slow_query(name, query_embedding, top_k):
+        time.sleep(0.2)
+        return []
+
+    monkeypatch.setattr("services.rag_service.ollama_service.embed", embed)
+    monkeypatch.setattr(service.store, "query", slow_query)
+
+    ticks = 0
+
+    async def heartbeat():
+        nonlocal ticks
+        while True:
+            await asyncio.sleep(0.01)
+            ticks += 1
+
+    beat = asyncio.create_task(heartbeat())
+    try:
+        assert await service.query("anything", "docs") == []
+    finally:
+        beat.cancel()
+
+    assert ticks >= 10, f"the loop only ticked {ticks} times"
