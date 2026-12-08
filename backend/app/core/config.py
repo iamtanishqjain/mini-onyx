@@ -1,9 +1,15 @@
 import json
 import logging
 import re
+from pathlib import Path
 
 from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+# Beside the backend, not in whatever directory the server was started from:
+# a relative name is resolved against the working directory, so any start
+# that was not from backend/ read none of the file and said nothing.
+ENV_FILE = Path(__file__).resolve().parents[2] / ".env"
 
 # What a browser puts in Origin: a scheme, then the host and the port, and
 # nothing after it. "null" is the one word it sends instead, from a sandboxed
@@ -30,7 +36,7 @@ def check_origin(origin: object) -> None:
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=".env", case_sensitive=False)
+    model_config = SettingsConfigDict(env_file=ENV_FILE, case_sensitive=False)
 
     # Ollama
     ollama_base_url: str = "http://localhost:11434"

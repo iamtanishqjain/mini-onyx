@@ -180,3 +180,19 @@ def test_debug_still_reaches_the_http_client(monkeypatch):
     finally:
         monkeypatch.delenv("LOG_LEVEL", raising=False)
         importlib.reload(config)
+
+
+def test_the_env_file_is_found_wherever_the_server_was_started(monkeypatch, tmp_path):
+    # ".env" is resolved against the working directory, so an IDE run
+    # configuration or a unit file with no WorkingDirectory read none of it
+    # and the app came up on defaults: no CORS origins from the file, the
+    # wrong Ollama URL, a store directory somewhere else, nothing logged.
+    import pathlib
+
+    from app.core import config
+
+    monkeypatch.chdir(tmp_path)
+    configured = pathlib.Path(Settings.model_config["env_file"])
+
+    assert configured.is_absolute()
+    assert configured == pathlib.Path(config.__file__).resolve().parents[2] / ".env"
