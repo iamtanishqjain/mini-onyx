@@ -69,6 +69,22 @@ def test_a_port_and_a_scheme_other_than_http_are_fine():
     ]
 
 
+@pytest.fixture(autouse=True)
+def restore_main_app():
+    """Put app.main back after a test that rebuilt it.
+
+    Left reloaded, the module keeps an app built with that test's settings,
+    and the next test to import app.main at call time reads them as the
+    app's own. Teardown runs after monkeypatch has restored the settings.
+    """
+    yield
+    import importlib
+
+    import app.main
+
+    importlib.reload(app.main)
+
+
 def build_app_with_origins(monkeypatch, value):
     """Rebuild the app, since the middleware is wired at import time."""
     import importlib

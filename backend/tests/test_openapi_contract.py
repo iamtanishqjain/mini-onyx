@@ -17,6 +17,33 @@ def spec():
     return app.openapi()
 
 
+@pytest.fixture
+def rebuilt_main():
+    """Rebuild app.main under different settings, then put it back.
+
+    The middleware is wired while the module is imported, so a setting only
+    reaches it through a reload. Left reloaded, the module keeps an app built
+    with this test's settings, and the next test to import app.main at call
+    time reads them as the app's own.
+    """
+    import importlib
+
+    import app.main
+    from app.core import config
+
+    def rebuild(**settings):
+        for name, value in settings.items():
+            setattr(config.settings, name, value)
+        return importlib.reload(app.main).app
+
+    originals = dict(config.settings.__dict__)
+    try:
+        yield rebuild
+    finally:
+        config.settings.__dict__.update(originals)
+        importlib.reload(app.main)
+
+
 @pytest.mark.parametrize(
     ("method", "path", "status"),
     [
@@ -66,17 +93,11 @@ def test_a_documented_status_is_one_the_route_really_answers():
     assert response.status_code == 400
 
 
-def test_a_json_route_really_answers_the_413_it_now_documents(monkeypatch):
+def test_a_json_route_really_answers_the_413_it_now_documents(rebuilt_main):
     # The limit is middleware, so it answers for every route that takes a
     # body. Only /rag/ingest said so, and a client generated from the spec
     # had nowhere to put this one.
-    import importlib
-
-    import app.main
-    from app.core import config
-
-    monkeypatch.setattr(config.settings, "max_upload_mb", 1)
-    small = TestClient(importlib.reload(app.main).app)
+    small = TestClient(rebuilt_main(max_upload_mb=1))
 
     response = small.post(
         "/chat/",
