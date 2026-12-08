@@ -4,7 +4,7 @@ from fastapi import APIRouter, Form, HTTPException, UploadFile
 from pydantic import Field
 
 from app.core.config import settings
-from app.core.openapi import unprocessable
+from app.core.openapi import too_large, unprocessable
 from schemas.schemas import (
     CollectionInfo,
     CollectionsResponse,
@@ -118,6 +118,7 @@ async def ingest_document(form: Annotated[IngestForm, Form()]):
     response_model=QueryResponse,
     responses={
         404: {"description": "No such collection."},
+        413: too_large(),
         422: unprocessable("The collection was built by a different embedding model."),
         500: {"description": "The search failed."},
     },

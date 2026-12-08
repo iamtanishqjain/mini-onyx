@@ -24,10 +24,13 @@ def spec():
         ("post", "/rag/ingest", "413"),   # over MAX_UPLOAD_MB
         ("post", "/rag/ingest", "422"),   # unreadable, or no text
         ("post", "/rag/query", "404"),    # no such collection
+        ("post", "/rag/query", "413"),    # the body limit, ahead of routing
         ("post", "/rag/query", "422"),    # built by another embedding model
         ("delete", "/rag/collections/{collection_name}", "404"),
         ("post", "/chat/", "404"),
+        ("post", "/chat/", "413"),
         ("post", "/chat/stream", "404"),
+        ("post", "/chat/stream", "413"),
         ("get", "/models/", "502"),       # Ollama answered an error
         ("get", "/models/", "503"),       # Ollama unreachable
     ],
@@ -61,3 +64,24 @@ def test_a_documented_status_is_one_the_route_really_answers():
     )
 
     assert response.status_code == 400
+
+
+def test_a_json_route_really_answers_the_413_it_now_documents(monkeypatch):
+    # The limit is middleware, so it answers for every route that takes a
+    # body. Only /rag/ingest said so, and a client generated from the spec
+    # had nowhere to put this one.
+    import importlib
+
+    import app.main
+    from app.core import config
+
+    monkeypatch.setattr(config.settings, "max_upload_mb", 1)
+    small = TestClient(importlib.reload(app.main).app)
+
+    response = small.post(
+        "/chat/",
+        json={"messages": [{"role": "user", "content": "x" * (3 * 1024 * 1024)}]},
+    )
+
+    assert response.status_code == 413
+    assert "MAX_UPLOAD_MB" in response.json()["detail"]

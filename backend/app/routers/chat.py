@@ -4,7 +4,7 @@ from fastapi import APIRouter, HTTPException
 from fastapi.responses import StreamingResponse
 
 from app.core.config import settings
-from app.core.openapi import unprocessable
+from app.core.openapi import too_large, unprocessable
 from schemas.schemas import ChatRequest, ChatResponse
 from services.ollama_service import ollama_service
 from services.rag_service import (
@@ -110,6 +110,7 @@ async def prepare_messages(request: ChatRequest):
             "content": {"text/event-stream": {}},
         },
         404: {"description": "No such collection."},
+        413: too_large(),
         422: unprocessable("The collection was built by a different embedding model."),
         500: {"description": "Retrieval failed before the stream could start."},
     },
@@ -173,6 +174,7 @@ async def chat_stream(request: ChatRequest):
     response_model=ChatResponse,
     responses={
         404: {"description": "No such collection."},
+        413: too_large(),
         422: unprocessable("The collection was built by a different embedding model."),
         500: {"description": "Retrieval or the model call failed."},
     },

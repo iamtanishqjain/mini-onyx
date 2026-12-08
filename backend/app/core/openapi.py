@@ -16,3 +16,17 @@ def unprocessable(description: str) -> dict:
             }
         },
     }
+
+
+def too_large() -> dict:
+    """The 413 the body limit answers, which every route with a body can hit.
+
+    It is middleware, ahead of routing, so it is not /rag/ingest's alone:
+    a chat with a 30 MB message in it is refused the same way.
+    """
+    return {
+        "description": (
+            "Request body larger than MAX_UPLOAD_MB plus 1 MB for the rest of "
+            "the request. Refused before the route runs."
+        )
+    }
