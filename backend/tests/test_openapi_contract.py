@@ -106,3 +106,46 @@ def test_a_json_route_really_answers_the_413_it_now_documents(rebuilt_main):
 
     assert response.status_code == 413
     assert "MAX_UPLOAD_MB" in response.json()["detail"]
+
+
+def documented_paths(readme: str) -> set[str]:
+    """The endpoints a README lists, from its tables and its API headings."""
+    import pathlib
+    import re
+
+    repo = pathlib.Path(__file__).resolve().parents[2]
+    text = (repo / readme).read_text(encoding="utf-8")
+    rows = [
+        line
+        for line in text.splitlines()
+        if line.startswith("|") or line.startswith("###")
+    ]
+    spans = [span for row in rows for span in re.findall(r"`([^`]+)`", row)]
+    words = [span.split()[-1] for span in spans if span.split()]
+    return {word for word in words if word.startswith("/")}
+
+
+def same_shape(paths) -> set[str]:
+    """Paths with their parameter names dropped, since a README shortens them."""
+    import re
+
+    return {re.sub(r"\{[^}]*\}", "{}", path) for path in paths}
+
+
+@pytest.mark.parametrize("readme", ["README.md", "backend/README.md"])
+def test_every_endpoint_the_app_serves_is_in_the_readme(spec, readme):
+    # POST /chat/ was in neither the root README's table nor its sections.
+    # "/" is the welcome payload, which links to /docs and /health rather
+    # than being part of the API.
+    missing = same_shape(spec["paths"]) - same_shape(documented_paths(readme)) - {"/"}
+
+    assert missing == set(), f"{readme} does not list {sorted(missing)}"
+
+
+@pytest.mark.parametrize("readme", ["README.md", "backend/README.md"])
+def test_the_readme_lists_no_endpoint_the_app_does_not_serve(spec, readme):
+    # /chat and /models, as the backend README had them, answer 307 to the
+    # real path with an empty body, so curl without -L shows nothing.
+    unknown = same_shape(documented_paths(readme)) - same_shape(spec["paths"])
+
+    assert unknown == set(), f"{readme} lists {sorted(unknown)}"

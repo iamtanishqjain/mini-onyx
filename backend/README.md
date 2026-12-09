@@ -142,16 +142,16 @@ http://localhost:8000/redoc
 
 ### System
 
-| Method | Endpoint  | Description             |
-| ------ | --------- | ----------------------- |
-| GET    | `/health` | Health check            |
-| GET    | `/models` | Available Ollama models |
+| Method | Endpoint   | Description             |
+| ------ | ---------- | ----------------------- |
+| GET    | `/health`  | Health check            |
+| GET    | `/models/` | Available Ollama models |
 
 ### Chat
 
 | Method | Endpoint       | Description          |
 | ------ | -------------- | -------------------- |
-| POST   | `/chat`        | Standard chat        |
+| POST   | `/chat/`       | Standard chat        |
 | POST   | `/chat/stream` | Streaming chat (SSE) |
 
 ### RAG

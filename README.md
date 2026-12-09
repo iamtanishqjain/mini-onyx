@@ -195,8 +195,9 @@ curl -X POST http://localhost:8000/rag/ingest \
 
 | Method | Path | Description |
 |--------|------|-------------|
-| `GET` | `/health` | Ollama connectivity check |
+| `GET` | `/health` | Ollama, the vector store and the models in use |
 | `GET` | `/models/` | Available Ollama models |
+| `POST` | `/chat/` | Non-streaming chat, for Swagger UI or a quick curl |
 | `POST` | `/rag/query` | Semantic search within a collection |
 | `GET` | `/rag/collections` | List collections with document and chunk counts |
 | `DELETE` | `/rag/collections/{name}` | Remove a collection |
