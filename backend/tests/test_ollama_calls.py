@@ -81,7 +81,7 @@ async def test_embed_batch_sends_several_at_once(monkeypatch):
     monkeypatch.setattr(config.settings, "embed_concurrency", 4)
     in_flight, peak = 0, 0
 
-    async def embed(text):
+    async def embed(text, client=None):
         nonlocal in_flight, peak
         in_flight += 1
         peak = max(peak, in_flight)
@@ -104,7 +104,7 @@ async def test_embed_batch_stops_the_queue_when_one_call_fails(monkeypatch):
     monkeypatch.setattr(config.settings, "embed_concurrency", 2)
     started = []
 
-    async def embed(text):
+    async def embed(text, client=None):
         started.append(text)
         await asyncio.sleep(0.01)
         raise RuntimeError("model gone")
@@ -305,3 +305,63 @@ async def test_every_call_is_handed_the_one_tls_context(monkeypatch, call):
     await call()
 
     assert handed == [SSL_CONTEXT]
+
+
+def counting_clients(monkeypatch, respond):
+    """Count the clients the service builds, answering through MockTransport."""
+    built = []
+    original = httpx.AsyncClient
+    transport = httpx.MockTransport(respond)
+
+    def client(*args, **kwargs):
+        built.append(1)
+        return original(*args, **{**kwargs, "transport": transport})
+
+    monkeypatch.setattr(httpx, "AsyncClient", client)
+    return built
+
+
+@pytest.mark.asyncio
+async def test_a_document_embeds_down_one_client(monkeypatch):
+    # A client each meant a connection each: a 400 chunk document opened 400
+    # and left 400 sockets in TIME_WAIT, and the limit is 5000 chunks.
+    built = counting_clients(
+        monkeypatch, lambda request: httpx.Response(200, json={"embedding": [1.0]})
+    )
+
+    await ollama_service.embed_batch([str(i) for i in range(20)])
+
+    assert len(built) == 1
+
+
+@pytest.mark.asyncio
+async def test_a_single_embed_still_opens_its_own_client(monkeypatch):
+    built = counting_clients(
+        monkeypatch, lambda request: httpx.Response(200, json={"embedding": [1.0]})
+    )
+
+    await ollama_service.embed("hello")
+
+    assert len(built) == 1
+
+
+@pytest.mark.asyncio
+async def test_a_failure_mid_document_reaches_the_caller_as_itself(monkeypatch):
+    # The shared client closes when the batch leaves its block, so the
+    # cancelled requests are waited on first. Closing it under them would
+    # report "the client has been closed" instead of what actually failed.
+    from app.core import config
+
+    monkeypatch.setattr(config.settings, "embed_concurrency", 2)
+    answered = []
+
+    def respond(request):
+        answered.append(1)
+        if len(answered) == 3:
+            return httpx.Response(500, json={"error": "model gone"})
+        return httpx.Response(200, json={"embedding": [1.0]})
+
+    counting_clients(monkeypatch, respond)
+
+    with pytest.raises(RuntimeError, match="model gone"):
+        await ollama_service.embed_batch([str(i) for i in range(40)])

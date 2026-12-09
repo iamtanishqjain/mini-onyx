@@ -153,7 +153,7 @@ async def test_scoring_a_query_does_not_block_the_event_loop(monkeypatch, tmp_pa
     service = RAGService()
     service.store.collections["docs"] = []
 
-    async def embed(text):
+    async def embed(text, client=None):
         return [1.0]
 
     def slow_query(name, query_embedding, top_k):

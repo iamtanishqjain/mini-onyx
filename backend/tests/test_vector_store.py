@@ -248,7 +248,7 @@ async def test_saving_a_collection_does_not_stall_the_event_loop(tmp_path, monke
     monkeypatch.setattr(config.settings, "chroma_persist_dir", str(tmp_path))
     service = RAGService()
 
-    async def embed(text):
+    async def embed(text, client=None):
         return [1.0]
 
     monkeypatch.setattr("services.rag_service.ollama_service.embed", embed)
@@ -279,7 +279,7 @@ async def test_deleting_a_collection_does_not_stall_the_event_loop(tmp_path, mon
     monkeypatch.setattr(config.settings, "chroma_persist_dir", str(tmp_path))
     service = RAGService()
 
-    async def embed(text):
+    async def embed(text, client=None):
         return [1.0]
 
     monkeypatch.setattr("services.rag_service.ollama_service.embed", embed)

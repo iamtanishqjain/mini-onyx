@@ -32,7 +32,7 @@ def api(monkeypatch, tmp_path):
     monkeypatch.setattr(rag_route, "rag_service", service)
     monkeypatch.setattr(chat_route, "rag_service", service)
 
-    async def embed(text):
+    async def embed(text, client=None):
         return bag_of_words(text)
 
     async def embed_batch(texts):

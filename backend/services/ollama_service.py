@@ -247,16 +247,27 @@ class OllamaService:
 
     # ── Embeddings ──────────────────────────────────────────────────────────
 
-    async def embed(self, text: str) -> list[float]:
-        """Get embedding vector for a piece of text."""
+    async def embed(
+        self, text: str, client: httpx.AsyncClient | None = None
+    ) -> list[float]:
+        """Get embedding vector for a piece of text.
+
+        A client can be handed in, so that a document's chunks go down one
+        connection rather than opening one each.
+        """
+        if client is not None:
+            return await self._embedding(client, text)
+        async with ollama_client(60) as own:
+            return await self._embedding(own, text)
+
+    async def _embedding(self, client: httpx.AsyncClient, text: str) -> list[float]:
         payload = {
             "model": self.embed_model,
             "prompt": text,
         }
-        async with ollama_client(60) as client:
-            resp = await client.post(f"{self.base_url}/api/embeddings", json=payload)
-            await raise_for_ollama_status(resp)
-            body = ollama_json(resp)
+        resp = await client.post(f"{self.base_url}/api/embeddings", json=payload)
+        await raise_for_ollama_status(resp)
+        body = ollama_json(resp)
 
         embedding = body.get("embedding")
         if not embedding:
@@ -276,24 +287,33 @@ class OllamaService:
 
         The limit is per call, so two documents embedding at once can have
         twice EMBED_CONCURRENCY in flight.
+
+        One client for the whole document, so the chunks reuse its
+        connections instead of opening one apiece: a 400 chunk document made
+        400 connections and left 400 sockets in TIME_WAIT, and at the 5000
+        chunk limit that is 5000 of them a document, held for a minute by the
+        OS. It is also a round trip each, and a TLS handshake each if
+        OLLAMA_BASE_URL is https.
         """
         semaphore = asyncio.Semaphore(settings.embed_concurrency)
 
-        async def embed_one(text: str) -> list[float]:
-            async with semaphore:
-                return await self.embed(text)
+        async with ollama_client(60) as client:
+            async def embed_one(text: str) -> list[float]:
+                async with semaphore:
+                    return await self.embed(text, client)
 
-        tasks = [asyncio.create_task(embed_one(text)) for text in texts]
-        try:
-            # gather keeps the order of tasks, so chunk i stays embedding i.
-            return await asyncio.gather(*tasks)
-        except Exception:
-            # Otherwise the requests still queued behind the semaphore carry on
-            # against a model that has already failed once.
-            for task in tasks:
-                task.cancel()
-            await asyncio.gather(*tasks, return_exceptions=True)
-            raise
+            tasks = [asyncio.create_task(embed_one(text)) for text in texts]
+            try:
+                # gather keeps the order of tasks, so chunk i stays embedding i.
+                return await asyncio.gather(*tasks)
+            except Exception:
+                # Otherwise the requests still queued behind the semaphore
+                # carry on against a model that has already failed once. They
+                # are waited on before the client closes under them.
+                for task in tasks:
+                    task.cancel()
+                await asyncio.gather(*tasks, return_exceptions=True)
+                raise
 
 
 # Singleton

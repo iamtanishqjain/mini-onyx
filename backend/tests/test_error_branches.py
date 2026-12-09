@@ -123,7 +123,7 @@ async def test_building_context_from_an_empty_collection(monkeypatch, tmp_path):
     monkeypatch.setattr(config.settings, "chroma_persist_dir", str(tmp_path))
     service = RAGService()
 
-    async def embed(text):
+    async def embed(text, client=None):
         return [1.0]
 
     monkeypatch.setattr("services.rag_service.ollama_service.embed", embed)

@@ -23,7 +23,7 @@ def store(monkeypatch, tmp_path):
     monkeypatch.setattr(rag_routes, "rag_service", service)
 
     def install(dimensions=1):
-        async def embed(text):
+        async def embed(text, client=None):
             return [float(len(text))] + [0.0] * (dimensions - 1)
 
         monkeypatch.setattr("services.rag_service.ollama_service.embed", embed)
@@ -157,7 +157,7 @@ def test_reingesting_a_file_replaces_its_chunks_rather_than_duplicating(monkeypa
 
     monkeypatch.setattr(config.settings, "chroma_persist_dir", str(tmp_path))
 
-    async def embed(text):
+    async def embed(text, client=None):
         return [float(len(text))]
 
     service = RAGService()
@@ -195,7 +195,7 @@ def test_an_unknown_collection_is_not_embedded(store, monkeypatch):
     store()
     calls = []
 
-    async def embed(text):
+    async def embed(text, client=None):
         calls.append(text)
         return [1.0]
 
@@ -286,7 +286,7 @@ def test_a_query_returns_the_chunks_best_match_first(store, monkeypatch):
     service = store()
     chunks(service, "docs", [0.0, 1.0], [1.0, 0.0])
 
-    async def embed(text):
+    async def embed(text, client=None):
         return [1.0, 0.0]
 
     monkeypatch.setattr("services.rag_service.ollama_service.embed", embed)
@@ -305,7 +305,7 @@ def test_top_k_caps_the_results(store, monkeypatch):
     service = store()
     chunks(service, "docs", [1.0, 0.0], [0.9, 0.1], [0.0, 1.0])
 
-    async def embed(text):
+    async def embed(text, client=None):
         return [1.0, 0.0]
 
     monkeypatch.setattr("services.rag_service.ollama_service.embed", embed)
