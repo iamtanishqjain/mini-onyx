@@ -39,6 +39,30 @@ def no_reply_streamed(response: httpx.Response, unreadable: str | None) -> Runti
     )
 
 
+def models_not_pulled(response: httpx.Response, wanted: list[str]) -> list[str]:
+    """Which of these models a tags listing does not hold.
+
+    A name carrying no tag means :latest, which is how Ollama resolves it:
+    OLLAMA_CHAT_MODEL=llama3 is served by llama3:latest and by nothing else.
+    A listing this cannot read is no evidence either way, so it reports
+    nothing rather than calling every model missing.
+    """
+    try:
+        listing = response.json()
+    except ValueError:
+        return []
+    models = listing.get("models") if isinstance(listing, dict) else None
+    if not isinstance(models, list):
+        return []
+    pulled = {m.get("name") for m in models if isinstance(m, dict)}
+    return [
+        name
+        for name in dict.fromkeys(wanted)
+        if name not in pulled
+        and not (":" not in name and f"{name}:latest" in pulled)
+    ]
+
+
 def ollama_client(timeout: float) -> httpx.AsyncClient:
     """A client for talking to Ollama. Every call here goes through this."""
     return httpx.AsyncClient(timeout=timeout, verify=SSL_CONTEXT)
@@ -114,25 +138,30 @@ class OllamaService:
 
     # ── Connection check ────────────────────────────────────────────────────
 
-    async def probe(self) -> tuple[bool, str | None]:
-        """Whether Ollama answers, and what went wrong when it does not.
+    async def probe(self) -> tuple[bool, str | None, list[str]]:
+        """Whether Ollama answers, what went wrong when it does not, and
+        which configured models it does not have.
 
         /health used to report only a bare false, which reads the same for a
         wrong OLLAMA_BASE_URL, a host that does not resolve, a refused
         connection and an Ollama that answers an error. Catching everything
         is deliberate here: a health endpoint has to answer.
+
+        The listing is read for the models rather than thrown away: it is
+        the same request either way, and the probe answered "connected" to
+        an Ollama holding nothing to chat or embed with.
         """
         try:
             async with ollama_client(HEALTH_PROBE_TIMEOUT) as client:
                 resp = await client.get(f"{self.base_url}/api/tags")
         except httpx.TimeoutException:
-            return False, f"no answer within {HEALTH_PROBE_TIMEOUT}s at {self.base_url}"
+            return False, f"no answer within {HEALTH_PROBE_TIMEOUT}s at {self.base_url}", []
         except Exception as e:
-            return False, f"{type(e).__name__} at {self.base_url}: {e}"
+            return False, f"{type(e).__name__} at {self.base_url}: {e}", []
 
         if resp.status_code != 200:
-            return False, f"{self.base_url} answered {resp.status_code}"
-        return True, None
+            return False, f"{self.base_url} answered {resp.status_code}", []
+        return True, None, models_not_pulled(resp, [self.chat_model, self.embed_model])
 
     # ── Available models ────────────────────────────────────────────────────
 

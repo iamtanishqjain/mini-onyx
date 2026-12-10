@@ -10,17 +10,23 @@ client = TestClient(app)
 @pytest.fixture
 def ollama_down(monkeypatch):
     async def unavailable():
-        return False, "ConnectError at http://localhost:11434: refused"
+        return False, "ConnectError at http://localhost:11434: refused", []
 
     monkeypatch.setattr(ollama_service, "probe", unavailable)
 
 
 @pytest.fixture
 def ollama_up(monkeypatch):
-    async def available():
-        return True, None
+    """Ollama answering, with both configured models pulled."""
 
-    monkeypatch.setattr(ollama_service, "probe", available)
+    def install(models_missing=()):
+        async def available():
+            return True, None, list(models_missing)
+
+        monkeypatch.setattr(ollama_service, "probe", available)
+
+    install()
+    return install
 
 
 def test_root_points_at_the_docs():
@@ -140,4 +146,24 @@ def test_health_is_ok_when_every_collection_loaded(ollama_up, monkeypatch, tmp_p
     body = client.get("/health").json()
 
     assert body["collections_unloaded"] == []
+    assert body["status"] == "ok"
+
+
+def test_health_names_a_configured_model_that_is_not_pulled(ollama_up):
+    # Ollama up with nothing pulled is what a first run looks like, and it
+    # read as ok: ollama_connected true, status ok, and then the first chat
+    # failed with "model 'llama3' not found, try pulling it first".
+    ollama_up(models_missing=["llama3"])
+
+    body = client.get("/health").json()
+
+    assert body["models_missing"] == ["llama3"]
+    assert body["ollama_connected"] is True
+    assert body["status"] == "degraded"
+
+
+def test_health_names_nothing_when_both_models_are_pulled(ollama_up):
+    body = client.get("/health").json()
+
+    assert body["models_missing"] == []
     assert body["status"] == "ok"

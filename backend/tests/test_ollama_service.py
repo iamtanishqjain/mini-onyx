@@ -59,7 +59,7 @@ async def test_the_health_probe_gives_up_inside_the_healthcheck_window(monkeypat
 
     try:
         started = time.perf_counter()
-        connected, _ = await ollama_service.probe()
+        connected, _, _ = await ollama_service.probe()
         assert connected is False
         took = time.perf_counter() - started
     finally:
@@ -87,7 +87,7 @@ async def test_the_probe_names_the_transport_failure(monkeypatch):
     )
     monkeypatch.setattr(config.settings, "ollama_base_url", "http://ollama:11434")
 
-    connected, reason = await ollama_service.probe()
+    connected, reason, _ = await ollama_service.probe()
 
     assert connected is False
     assert "ConnectError" in reason
@@ -102,18 +102,70 @@ async def test_the_probe_reports_an_error_status_from_ollama(monkeypatch):
         httpx, "AsyncClient", lambda *a, **k: original(*a, **{**k, "transport": transport})
     )
 
-    connected, reason = await ollama_service.probe()
+    connected, reason, _ = await ollama_service.probe()
 
     assert connected is False
     assert "answered 503" in reason
 
 
-@pytest.mark.asyncio
-async def test_the_probe_reports_no_reason_when_ollama_answers(monkeypatch):
-    transport = httpx.MockTransport(lambda request: httpx.Response(200, json={"models": []}))
+def answering(monkeypatch, listing):
+    """Point the service at an Ollama that answers 200 with this body."""
+    transport = httpx.MockTransport(lambda request: httpx.Response(200, **listing))
     original = httpx.AsyncClient
     monkeypatch.setattr(
         httpx, "AsyncClient", lambda *a, **k: original(*a, **{**k, "transport": transport})
     )
+    monkeypatch.setattr(config.settings, "ollama_chat_model", "llama3")
+    monkeypatch.setattr(config.settings, "ollama_embed_model", "nomic-embed-text")
 
-    assert await ollama_service.probe() == (True, None)
+
+@pytest.mark.asyncio
+async def test_the_probe_reports_no_reason_when_ollama_answers(monkeypatch):
+    answering(monkeypatch, {"json": {"models": [{"name": "llama3:latest"},
+                                                {"name": "nomic-embed-text:latest"}]}})
+
+    assert await ollama_service.probe() == (True, None, [])
+
+
+@pytest.mark.parametrize(
+    ("listing", "missing"),
+    [
+        pytest.param(
+            {"json": {"models": []}},
+            ["llama3", "nomic-embed-text"],
+            id="an Ollama with nothing pulled",
+        ),
+        pytest.param(
+            {"json": {"models": [{"name": "llama3:latest"}]}},
+            ["nomic-embed-text"],
+            id="only the chat model pulled",
+        ),
+        pytest.param(
+            {"json": {"models": [{"name": "llama3:8b"}, {"name": "nomic-embed-text:latest"}]}},
+            ["llama3"],
+            id="a different tag of the chat model",
+        ),
+        pytest.param({"text": "<html>not ollama</html>"}, [], id="a listing it cannot read"),
+        pytest.param({"json": {"models": "not a list"}}, [], id="models of the wrong shape"),
+        pytest.param({"json": ["not", "an object"]}, [], id="a listing that is not an object"),
+    ],
+)
+@pytest.mark.asyncio
+async def test_the_probe_names_a_configured_model_that_is_not_pulled(
+    monkeypatch, listing, missing
+):
+    # An Ollama that is up but holds nothing to chat or embed with answered
+    # the probe as connected, so /health said ok and the first chat failed
+    # with Ollama's own "model 'llama3' not found, try pulling it first".
+    # A listing this cannot read is no evidence, so it claims nothing.
+    answering(monkeypatch, listing)
+
+    assert await ollama_service.probe() == (True, None, missing)
+
+
+@pytest.mark.asyncio
+async def test_one_model_configured_for_both_jobs_is_named_once(monkeypatch):
+    answering(monkeypatch, {"json": {"models": []}})
+    monkeypatch.setattr(config.settings, "ollama_embed_model", "llama3")
+
+    assert (await ollama_service.probe())[2] == ["llama3"]

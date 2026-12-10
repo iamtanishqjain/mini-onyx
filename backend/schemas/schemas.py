@@ -135,4 +135,8 @@ class HealthResponse(BaseModel):
     collections_unloaded: list[str] = []
     chat_model: str
     embed_model: str
+    # Configured models Ollama does not hold, so a chat or an ingest with
+    # them fails on the first call. Read from the listing the probe already
+    # fetches, so it costs no extra request.
+    models_missing: list[str] = []
     version: str
