@@ -118,6 +118,23 @@ class Settings(BaseSettings):
             )
         return self
 
+    @model_validator(mode="after")
+    def _ollama_url_can_have_paths_joined_to_it(self):
+        # Every call appends to this, so a trailing slash makes the path
+        # //api/... , which Ollama answers 404 to: a 404 from a server that
+        # is plainly up and reachable. A path is kept, since Ollama can sit
+        # behind a proxy at one; only the slashes at the end go.
+        url = self.ollama_base_url.strip().rstrip("/")
+        if not url.startswith(("http://", "https://")):
+            # httpx refuses it as UnsupportedProtocol on every call, so
+            # without this the first chat reports it rather than startup.
+            raise ValueError(
+                f"OLLAMA_BASE_URL ({self.ollama_base_url}) needs an http:// "
+                "or https:// scheme"
+            )
+        self.ollama_base_url = url
+        return self
+
     @property
     def cors_origins_list(self) -> list[str]:
         """Origins as a JSON array or a plain comma-separated list.

@@ -196,3 +196,34 @@ def test_the_env_file_is_found_wherever_the_server_was_started(monkeypatch, tmp_
 
     assert configured.is_absolute()
     assert configured == pathlib.Path(config.__file__).resolve().parents[2] / ".env"
+
+
+def test_a_trailing_slash_comes_off_the_ollama_url():
+    # Paths are appended to it, so it built http://host:11434//api/tags and
+    # Ollama answered 404: a 404 from a server that is plainly running.
+    assert Settings(ollama_base_url="http://h:11434/").ollama_base_url == "http://h:11434"
+    assert Settings(ollama_base_url="http://h:11434///").ollama_base_url == "http://h:11434"
+
+
+def test_a_proxy_path_in_the_ollama_url_is_kept():
+    # Ollama behind a reverse proxy lives at a path, which is not the
+    # trailing slash this is trimming.
+    settings = Settings(ollama_base_url="https://gateway.example/ollama/")
+
+    assert settings.ollama_base_url == "https://gateway.example/ollama"
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        pytest.param("localhost:11434", id="no scheme"),
+        pytest.param("ollama", id="a bare host"),
+        pytest.param("ftp://ollama:11434", id="a scheme httpx will not send"),
+        pytest.param("http://", id="a scheme and nothing else"),
+    ],
+)
+def test_an_ollama_url_httpx_cannot_send_is_rejected(value):
+    # httpx raises UnsupportedProtocol on every call, so without this the
+    # first chat reported it and startup said nothing.
+    with pytest.raises(ValidationError, match="OLLAMA_BASE_URL"):
+        Settings(ollama_base_url=value)

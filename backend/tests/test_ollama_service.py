@@ -169,3 +169,32 @@ async def test_one_model_configured_for_both_jobs_is_named_once(monkeypatch):
     monkeypatch.setattr(config.settings, "ollama_embed_model", "llama3")
 
     assert (await ollama_service.probe())[2] == ["llama3"]
+
+
+@pytest.mark.asyncio
+async def test_the_url_a_call_sends_has_no_double_slash(monkeypatch):
+    # The whole point of trimming the setting: the request that goes out
+    # asks for /api/tags, not //api/tags, whichever way it was written.
+    from app.core.config import Settings
+
+    asked = []
+
+    def record(request):
+        asked.append(str(request.url))
+        return httpx.Response(200, json={"models": []})
+
+    original = httpx.AsyncClient
+    monkeypatch.setattr(
+        httpx,
+        "AsyncClient",
+        lambda *a, **k: original(*a, **{**k, "transport": httpx.MockTransport(record)}),
+    )
+    monkeypatch.setattr(
+        config.settings,
+        "ollama_base_url",
+        Settings(ollama_base_url="http://localhost:11434/").ollama_base_url,
+    )
+
+    await ollama_service.probe()
+
+    assert asked == ["http://localhost:11434/api/tags"]
