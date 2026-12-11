@@ -205,6 +205,10 @@ def test_a_trailing_slash_comes_off_the_ollama_url():
     assert Settings(ollama_base_url="http://h:11434///").ollama_base_url == "http://h:11434"
 
 
+def test_the_scheme_is_matched_whatever_its_case():
+    assert Settings(ollama_base_url="HTTP://h:11434/").ollama_base_url == "HTTP://h:11434"
+
+
 def test_a_proxy_path_in_the_ollama_url_is_kept():
     # Ollama behind a reverse proxy lives at a path, which is not the
     # trailing slash this is trimming.

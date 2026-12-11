@@ -125,7 +125,9 @@ class Settings(BaseSettings):
         # is plainly up and reachable. A path is kept, since Ollama can sit
         # behind a proxy at one; only the slashes at the end go.
         url = self.ollama_base_url.strip().rstrip("/")
-        if not url.startswith(("http://", "https://")):
+        # Schemes are case-insensitive and httpx lowercases them, so HTTP://
+        # has to pass: it was being sent before this check existed.
+        if not url.lower().startswith(("http://", "https://")):
             # httpx refuses it as UnsupportedProtocol on every call, so
             # without this the first chat reports it rather than startup.
             raise ValueError(
