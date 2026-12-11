@@ -130,3 +130,36 @@ def test_whitespace_inside_a_name_is_still_folded():
     # Only the edges are dropped; a space between words is still a character
     # that cannot go in a file name.
     assert sanitize_collection_name("my docs") == "my_docs"
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        pytest.param("docs", id="a name that fits"),
+        pytest.param("project-" + "y" * 80, id="a name that gets a digest"),
+    ],
+)
+def test_surrounding_whitespace_never_makes_a_second_collection(name):
+    # The short name folded correctly, since the strip happened before the
+    # characters were swapped. The digest for a long one was taken from the
+    # raw string, so "name ", " name" and "name" were three collections.
+    assert sanitize_collection_name(f" {name} ") == sanitize_collection_name(name)
+    assert sanitize_collection_name(f"{name}\n") == sanitize_collection_name(name)
+
+
+@pytest.mark.asyncio
+async def test_a_long_name_with_a_stray_space_still_finds_its_chunks(service, monkeypatch):
+    async def embed_batch(texts):
+        return [[1.0] for _ in texts]
+
+    async def embed(text, client=None):
+        return [1.0]
+
+    monkeypatch.setattr("services.rag_service.ollama_service.embed_batch", embed_batch)
+    monkeypatch.setattr("services.rag_service.ollama_service.embed", embed)
+    long_name = "quarterly-reports-" + "z" * 60
+
+    stored, _ = await service.ingest_document("a.txt", b"a sentence.", long_name + " ")
+
+    assert stored == sanitize_collection_name(long_name)
+    assert await service.query("anything", long_name)
