@@ -36,4 +36,9 @@ jobs:
         run: ruff check .
 
       - name: Run tests
-        run: pytest tests/ -v
+        # Coverage is a gate here, not a report: every branch in the app code
+        # has a test behind it, and nothing failed when that stopped holding.
+        run: >
+          pytest tests/ -v
+          --cov=app --cov=services --cov=schemas
+          --cov-branch --cov-report=term-missing --cov-fail-under=100
