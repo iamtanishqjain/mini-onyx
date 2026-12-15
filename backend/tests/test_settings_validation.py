@@ -182,6 +182,17 @@ def test_debug_still_reaches_the_http_client(monkeypatch):
         importlib.reload(config)
 
 
+def test_every_module_still_reads_the_same_settings_object():
+    # Runs after the reload above on purpose: the services hold the object
+    # they imported, so a reload that is not put back leaves them reading a
+    # Settings nobody else writes to.
+    from app.core import config
+    from services import ollama_service, rag_service
+
+    assert ollama_service.settings is config.settings
+    assert rag_service.settings is config.settings
+
+
 def test_the_env_file_is_found_wherever_the_server_was_started(monkeypatch, tmp_path):
     # ".env" is resolved against the working directory, so an IDE run
     # configuration or a unit file with no WorkingDirectory read none of it
