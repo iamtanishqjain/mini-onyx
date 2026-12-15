@@ -12,6 +12,12 @@ import pytest
 from app.core import config
 from services.rag_service import RAGService
 
+# A loop that is blocked ticks at most once, so a handful of ticks settles
+# it either way. The bar was 10, and an idle 200ms window only manages about
+# 13 against a 15.6ms Windows timer, so a busy machine failed it with nothing
+# wrong: 9 ticks is a scheduler having a slow moment, not a frozen loop.
+UNBLOCKED_TICKS = 3
+
 
 def body(marker: str) -> bytes:
     # Distinct sentences, so a duplicate chunk means a lost write rather than
@@ -138,7 +144,7 @@ async def test_reading_a_document_does_not_block_the_event_loop(monkeypatch, tmp
     assert added > 0
     # 200ms of parsing against a 10ms heartbeat. On the loop thread it got
     # through one tick; off it, most of twenty.
-    assert ticks >= 10, f"the loop only ticked {ticks} times"
+    assert ticks >= UNBLOCKED_TICKS, f"the loop only ticked {ticks} times"
 
 
 @pytest.mark.asyncio
@@ -177,4 +183,4 @@ async def test_scoring_a_query_does_not_block_the_event_loop(monkeypatch, tmp_pa
     finally:
         beat.cancel()
 
-    assert ticks >= 10, f"the loop only ticked {ticks} times"
+    assert ticks >= UNBLOCKED_TICKS, f"the loop only ticked {ticks} times"
