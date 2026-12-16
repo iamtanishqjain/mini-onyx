@@ -711,3 +711,54 @@ def test_padding_parts_no_longer_slip_past_the_upload_limit(store, monkeypatch):
     )
 
     assert response.status_code == 422
+
+
+@pytest.mark.parametrize(
+    ("name", "data"),
+    [
+        pytest.param(
+            "notes.txt",
+            b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1" + bytes(64),
+            id="a .doc renamed .txt",
+        ),
+        pytest.param(
+            "diagram.md", b"\x89PNG\r\n\x1a\n" + bytes(96), id="a PNG renamed .md"
+        ),
+        pytest.param(
+            "notes.txt",
+            "Hello there, a note worth indexing.".encode("utf-16-le"),
+            id="utf-16 saved without a mark",
+        ),
+    ],
+)
+def test_a_binary_file_named_txt_is_a_422_not_an_ingest(store, name, data):
+    # A reader answers for .pdf and .docx. Text has none to fail: every byte
+    # decodes to something, so a renamed .doc went in as noise, chunked and
+    # embedded a call at a time, and the upload answered 200.
+    store()
+
+    response = client.post("/rag/ingest", files={"file": (name, data, "text/plain")})
+
+    assert response.status_code == 422
+    assert name in response.json()["detail"]
+
+
+def test_a_text_file_with_one_undecodable_byte_still_goes_in(store):
+    # The check is for NUL, not for anything that failed to decode. A stray
+    # latin-1 byte in a utf-8 file is a typo in one character, and the rest
+    # of the document is worth indexing.
+    store()
+
+    response = client.post(
+        "/rag/ingest",
+        files={
+            "file": (
+                "notes.txt",
+                "caf\xe9 au lait, and a sentence to chunk.".encode("latin-1"),
+                "text/plain",
+            )
+        },
+    )
+
+    assert response.status_code == 200
+    assert response.json()["chunks_added"] == 1

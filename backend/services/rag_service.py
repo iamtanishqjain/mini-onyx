@@ -512,8 +512,21 @@ def parse_txt(file_bytes: bytes) -> str:
     """
     for bom, encoding in BYTE_ORDER_MARKS:
         if file_bytes.startswith(bom):
-            return file_bytes.decode(encoding, errors="replace")
-    return file_bytes.decode("utf-8", errors="replace")
+            text = file_bytes.decode(encoding, errors="replace")
+            break
+    else:
+        text = file_bytes.decode("utf-8", errors="replace")
+
+    # The same noise from the other side: a .doc, a PDF or an image renamed
+    # .txt, or a utf-16 file saved without a mark, all decode to something
+    # holding NUL, which a text file does not. Those were chunked, embedded
+    # and stored, and the upload answered 200.
+    if "\x00" in text:
+        raise ValueError(
+            "it holds a NUL character, which text does not. A renamed .doc, "
+            "PDF or image keeps its own extension to be read as one."
+        )
+    return text
 
 
 def parse_file(filename: str, file_bytes: bytes) -> str:
