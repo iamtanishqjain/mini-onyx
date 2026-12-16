@@ -4,7 +4,8 @@ from fastapi import APIRouter, HTTPException
 from fastapi.responses import StreamingResponse
 
 from app.core.config import settings
-from app.core.openapi import too_large, unprocessable
+from app.core.openapi import refused, too_large, unprocessable, unreachable
+from app.core.upstream import upstream_failure
 from schemas.schemas import ChatRequest, ChatResponse
 from services.ollama_service import ollama_service
 from services.rag_service import (
@@ -81,7 +82,7 @@ async def prepare_messages(request: ChatRequest):
             # bare 500 with nothing saying what to change.
             raise HTTPException(status_code=422, detail=str(e)) from e
         except Exception as e:
-            raise HTTPException(status_code=500, detail=f"Retrieval failed: {e}") from e
+            raise upstream_failure(e, "Retrieval failed") from e
 
     if context:
         system_content = RAG_SYSTEM_PROMPT.format(context=context)
@@ -113,6 +114,8 @@ async def prepare_messages(request: ChatRequest):
         413: too_large(),
         422: unprocessable("The collection was built by a different embedding model."),
         500: {"description": "Retrieval failed before the stream could start."},
+        502: refused(),
+        503: unreachable(),
     },
 )
 async def chat_stream(request: ChatRequest):
@@ -177,6 +180,8 @@ async def chat_stream(request: ChatRequest):
         413: too_large(),
         422: unprocessable("The collection was built by a different embedding model."),
         500: {"description": "Retrieval or the model call failed."},
+        502: refused(),
+        503: unreachable(),
     },
 )
 async def chat(request: ChatRequest):
@@ -190,4 +195,4 @@ async def chat(request: ChatRequest):
         content = await ollama_service.chat(messages=messages, model=request.model)
         return ChatResponse(content=content, sources=source_chunks)
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Ollama error: {e}") from e
+        raise upstream_failure(e, "Ollama error") from e

@@ -30,3 +30,18 @@ def too_large() -> dict:
             "the request. Refused before the route runs."
         )
     }
+
+
+def unreachable() -> dict:
+    """The 503 every route that calls Ollama can answer."""
+    return {"description": "Ollama could not be reached."}
+
+
+def refused() -> dict:
+    """The 502 for a call Ollama answered with an error of its own."""
+    return {
+        "description": (
+            "Ollama answered with an error, which is what a model that has "
+            "not been pulled looks like. Its own message is passed through."
+        )
+    }

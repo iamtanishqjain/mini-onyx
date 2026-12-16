@@ -68,6 +68,10 @@ def ollama_client(timeout: float) -> httpx.AsyncClient:
     return httpx.AsyncClient(timeout=timeout, verify=SSL_CONTEXT)
 
 
+class OllamaRefusedError(RuntimeError):
+    """Ollama answered, with an error status."""
+
+
 async def raise_for_ollama_status(response: httpx.Response) -> None:
     """Fail a call that Ollama refused, saying what Ollama said about it.
 
@@ -91,7 +95,7 @@ async def raise_for_ollama_status(response: httpx.Response) -> None:
         if isinstance(body, dict):
             detail = str(body.get("error") or "")
     detail = detail or response.text.strip() or "the body said nothing"
-    raise RuntimeError(
+    raise OllamaRefusedError(
         f"Ollama answered {response.status_code}: {detail[:ERROR_DETAIL_LIMIT]}"
     )
 

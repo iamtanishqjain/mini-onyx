@@ -60,6 +60,14 @@ def rebuilt_main():
         ("post", "/chat/stream", "413"),
         ("get", "/models/", "502"),       # Ollama answered an error
         ("get", "/models/", "503"),       # Ollama unreachable
+        ("post", "/rag/ingest", "502"),   # every route that calls Ollama
+        ("post", "/rag/ingest", "503"),   # answers these two the same way
+        ("post", "/rag/query", "502"),
+        ("post", "/rag/query", "503"),
+        ("post", "/chat/", "502"),
+        ("post", "/chat/", "503"),
+        ("post", "/chat/stream", "502"),
+        ("post", "/chat/stream", "503")
     ],
 )
 def test_the_error_statuses_are_documented(spec, method, path, status):

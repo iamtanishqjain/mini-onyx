@@ -137,3 +137,85 @@ async def test_building_context_from_an_empty_collection(monkeypatch, tmp_path):
     service.store.remove_source("docs", "a.txt")
 
     assert await service.build_context("anything", "docs", 5) == ("", [])
+
+
+def point_at_ollama(monkeypatch, handler):
+    """Answer every call to Ollama with this handler."""
+    import httpx
+
+    original = httpx.AsyncClient
+    monkeypatch.setattr(
+        httpx,
+        "AsyncClient",
+        lambda *a, **k: original(*a, **{**k, "transport": httpx.MockTransport(handler)}),
+    )
+
+
+@pytest.fixture
+def a_collection_named_docs(monkeypatch):
+    """A query is refused before it embeds if the collection is not there."""
+    from app.routers import rag as rag_route
+
+    monkeypatch.setitem(rag_route.rag_service.store.collections, "docs", [])
+
+
+CALLS = {
+    "ingest": lambda: client.post(
+        "/rag/ingest",
+        files={"file": ("a.txt", b"one sentence.", "text/plain")},
+        data={"collection_name": "docs"},
+    ),
+    "query": lambda: client.post(
+        "/rag/query", json={"query": "hi", "collection_name": "docs"}
+    ),
+    "chat": lambda: client.post(
+        "/chat/", json={"messages": [{"role": "user", "content": "hi"}]}
+    ),
+    "chat stream": lambda: client.post(
+        "/chat/stream",
+        json={
+            "messages": [{"role": "user", "content": "hi"}],
+            "use_rag": True,
+            "collection_name": "docs",
+        },
+    ),
+}
+
+
+@pytest.mark.parametrize("call", CALLS.values(), ids=CALLS)
+def test_a_stopped_ollama_answers_503(monkeypatch, call, a_collection_named_docs):
+    # A 500 reads as this service having a bug, so a stopped Ollama had
+    # callers and proxies looking here and not retrying, while /models
+    # answered the same condition 503.
+    import httpx
+
+    def refuse(request):
+        raise httpx.ConnectError("[Errno 111] Connection refused")
+
+    point_at_ollama(monkeypatch, refuse)
+
+    response = call()
+
+    assert response.status_code == 503
+    assert "Could not reach Ollama" in response.json()["detail"]
+
+
+@pytest.mark.parametrize("call", CALLS.values(), ids=CALLS)
+def test_an_ollama_that_refuses_the_call_answers_502(
+    monkeypatch, call, a_collection_named_docs
+):
+    # What a model nobody pulled looks like. Ollama answered, so this is not
+    # 503, and it is not this service's fault either.
+    import httpx
+
+    point_at_ollama(
+        monkeypatch,
+        lambda request: httpx.Response(
+            404, json={"error": "model 'llama3' not found, try pulling it first"}
+        ),
+    )
+
+    response = call()
+
+    assert response.status_code == 502
+    assert "try pulling it first" in response.json()["detail"]

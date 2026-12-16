@@ -4,7 +4,8 @@ from fastapi import APIRouter, Form, HTTPException, UploadFile
 from pydantic import Field
 
 from app.core.config import settings
-from app.core.openapi import too_large, unprocessable
+from app.core.openapi import refused, too_large, unprocessable, unreachable
+from app.core.upstream import upstream_failure
 from schemas.schemas import (
     CollectionInfo,
     CollectionsResponse,
@@ -49,6 +50,8 @@ class IngestForm(StrictModel):
             "different model than the collection."
         ),
         500: {"description": "Embedding or storing the document failed."},
+        502: refused(),
+        503: unreachable(),
     },
 )
 async def ingest_document(form: Annotated[IngestForm, Form()]):
@@ -100,7 +103,7 @@ async def ingest_document(form: Annotated[IngestForm, Form()]):
     except ValueError as e:
         raise HTTPException(status_code=422, detail=str(e)) from e
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Ingestion failed: {e}") from e
+        raise upstream_failure(e, "Ingestion failed") from e
 
     return IngestResponse(
         collection_name=col_name,
@@ -121,6 +124,8 @@ async def ingest_document(form: Annotated[IngestForm, Form()]):
         413: too_large(),
         422: unprocessable("The collection was built by a different embedding model."),
         500: {"description": "The search failed."},
+        502: refused(),
+        503: unreachable(),
     },
 )
 async def query_documents(request: QueryRequest):
@@ -142,7 +147,7 @@ async def query_documents(request: QueryRequest):
         # 500 claimed the server had broken, as the ingest route used to.
         raise HTTPException(status_code=422, detail=str(e)) from e
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Query failed: {e}") from e
+        raise upstream_failure(e, "Query failed") from e
 
     return QueryResponse(query=request.query, results=chunks)
 
