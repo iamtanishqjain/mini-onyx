@@ -753,3 +753,90 @@ def test_a_generator_of_embeddings_is_still_checked(tmp_path):
             metadatas=[{"source": "b.txt"}],
         )
     assert len(store.collections["docs"]) == 1
+
+
+def stocked(tmp_path):
+    """A store holding one collection of one chunk."""
+    store = SimpleVectorStore(str(tmp_path))
+    store.add(
+        name="docs",
+        ids=["1"],
+        embeddings=[[1.0, 0.0]],
+        documents=["the chunk that was written"],
+        metadatas=[{"source": "a.txt"}],
+    )
+    return store
+
+
+def refuse_to_write(monkeypatch):
+    """A store directory that has gone read-only under a running process."""
+    import services.rag_service as module
+
+    def read_only(*args, **kwargs):
+        raise OSError(30, "Read-only file system")
+
+    monkeypatch.setattr(module.os, "replace", read_only)
+
+
+def test_a_collection_is_left_as_it_was_when_its_save_fails(tmp_path, monkeypatch):
+    # The caller is told the write failed, and the chunks used to stay in
+    # memory anyway: listed, returned by every query, and gone at the next
+    # restart.
+    store = stocked(tmp_path)
+    refuse_to_write(monkeypatch)
+
+    with pytest.raises(OSError):
+        store.add(
+            name="docs",
+            ids=["2"],
+            embeddings=[[0.0, 1.0]],
+            documents=["the chunk that was not"],
+            metadatas=[{"source": "b.txt"}],
+        )
+
+    assert store.list_collections() == [
+        {"name": "docs", "document_count": 1, "chunk_count": 1}
+    ]
+    assert len(store.query("docs", [0.0, 1.0], 5)) == 1
+
+
+def test_a_new_collection_does_not_outlive_the_save_that_failed(tmp_path, monkeypatch):
+    # Worse than the case above, because the two came apart in opposite
+    # directions: with no collection to rename over, the complete .json.tmp
+    # was recovered at the next startup, so the ingest that answered 500 was
+    # there after a restart.
+    store = stocked(tmp_path)
+    refuse_to_write(monkeypatch)
+
+    with pytest.raises(OSError):
+        store.add(
+            name="fresh",
+            ids=["1"],
+            embeddings=[[1.0, 1.0]],
+            documents=["a brand new collection"],
+            metadatas=[{"source": "c.txt"}],
+        )
+
+    assert "fresh" not in store.collections
+    assert list(tmp_path.iterdir()) == [tmp_path / "docs.json"]
+    assert SimpleVectorStore(str(tmp_path)).collections.keys() == {"docs"}
+
+
+def test_a_collection_whose_file_will_not_go_stays_in_the_listing(tmp_path, monkeypatch):
+    # The mirror image: dropped from memory first, a collection the unlink
+    # could not remove was gone from the listing, reported as a failure, and
+    # back again at the next restart.
+    import pathlib
+
+    store = stocked(tmp_path)
+
+    def held_open(*args, **kwargs):
+        raise PermissionError("the file is in use")
+
+    monkeypatch.setattr(pathlib.Path, "unlink", held_open)
+
+    with pytest.raises(PermissionError):
+        store.delete_collection("docs")
+
+    assert "docs" in store.collections
+    assert (tmp_path / "docs.json").exists()

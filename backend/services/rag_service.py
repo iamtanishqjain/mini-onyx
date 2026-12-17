@@ -205,6 +205,24 @@ class SimpleVectorStore:
             "written over", path.name, kept.name,
         )
 
+    def _publish(self, name: str, chunks: list[dict]) -> None:
+        """Swap a collection for a new list, or leave it exactly as it was.
+
+        The caller is told when the write fails, so the chunks cannot stay
+        queryable: they answered every query until the next restart and then
+        were not there any more.
+        """
+        previous = self.collections.get(name)
+        self.collections[name] = chunks
+        try:
+            self._save(name)
+        except Exception:
+            if previous is None:
+                self.collections.pop(name, None)
+            else:
+                self.collections[name] = previous
+            raise
+
     def _save(self, name: str):
         if name in self._unloaded:
             self._set_aside(name)
@@ -217,9 +235,18 @@ class SimpleVectorStore:
         # file in many small pieces, which measured 2.4x slower on a 24 MB
         # collection, and a value it cannot serialize left a partial .tmp file.
         payload = json.dumps(self.collections[name])
-        with open(tmp, "w") as fp:
-            fp.write(payload)
-        os.replace(tmp, path)
+        try:
+            with open(tmp, "w") as fp:
+                fp.write(payload)
+            os.replace(tmp, path)
+        except OSError:
+            # A complete .json.tmp with no collection beside it is recovered
+            # at the next startup, so a save that failed, and said so, came
+            # back as a collection. Suppressed in turn: the first failure is
+            # the one to report.
+            with contextlib.suppress(OSError):
+                tmp.unlink(missing_ok=True)
+            raise
 
     def unloaded(self) -> set[str]:
         """Collections whose file is on disk but could not be read."""
@@ -236,11 +263,6 @@ class SimpleVectorStore:
         directory being gone.
         """
         return self.persist_dir.is_dir() and os.access(self.persist_dir, os.W_OK)
-
-    def get_or_create(self, name: str):
-        if name not in self.collections:
-            self.collections[name] = []
-        return self.collections[name]
 
     @staticmethod
     def _rows(ids, embeddings, documents, metadatas) -> list[dict]:
@@ -277,10 +299,9 @@ class SimpleVectorStore:
     def add(self, name: str, ids, embeddings, documents, metadatas):
         rows = self._rows(ids, embeddings, documents, metadatas)
         with self._lock:
-            kept = self.get_or_create(name)
+            kept = self.collections.get(name, [])
             self._one_model_per_collection(kept, rows)
-            self.collections[name] = kept + rows
-            self._save(name)
+            self._publish(name, kept + rows)
 
     def remove_source(self, name: str, source: str) -> int:
         """Drop every chunk that came from one source file. Returns how many."""
@@ -291,8 +312,7 @@ class SimpleVectorStore:
             kept = self._without_source(col, source)
             removed = len(col) - len(kept)
             if removed:
-                self.collections[name] = kept
-                self._save(name)
+                self._publish(name, kept)
             return removed
 
     def replace_source(self, name: str, source: str, ids, embeddings, documents, metadatas):
@@ -306,10 +326,9 @@ class SimpleVectorStore:
         with self._lock:
             # Checked against what survives the removal, so re-ingesting the
             # only file in a collection is free to change model.
-            kept = self._without_source(self.get_or_create(name), source)
+            kept = self._without_source(self.collections.get(name, []), source)
             self._one_model_per_collection(kept, rows)
-            self.collections[name] = kept + rows
-            self._save(name)
+            self._publish(name, kept + rows)
 
     def _cosine_similarity(
         self, a: list[float], b: list[float], norm_a: float, norm_b: float
@@ -373,14 +392,17 @@ class SimpleVectorStore:
             # answered "not found" and left /health at degraded for good.
             if name not in self.collections and name not in self._unloaded:
                 return False
-            self.collections.pop(name, None)
-            self._unloaded.discard(name)
             path = self._collection_path(name)
+            # The files go first. Dropped from memory and then failing to
+            # unlink, a collection was gone from the listing, reported as a
+            # failure to whoever asked, and back again at the next restart.
             path.unlink(missing_ok=True)
             # A save interrupted part way leaves one of these beside the
             # collection. Nothing loads it, since _load_all globs *.json, so
             # it would have sat in the store directory for good.
             path.with_suffix(".json.tmp").unlink(missing_ok=True)
+            self.collections.pop(name, None)
+            self._unloaded.discard(name)
             return True
 
 
