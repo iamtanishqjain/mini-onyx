@@ -165,3 +165,35 @@ def test_every_word_survives_the_split(length):
     chunks = split_text(text, chunk_size=500, overlap=50)
 
     assert [w for w in text.split() if not any(w in c for c in chunks)] == []
+
+
+HEADINGS = (
+    "Pricing\nStarter tier is ten pounds a month\nTeam tier is forty pounds a month\n"
+    "\n"
+    "Support hours\nWeekdays nine to five, UK time\nWeekends by arrangement only\n"
+)
+
+
+def test_a_crlf_document_is_chunked_like_the_same_one_in_lf():
+    # Every separator but the bare newline was never found in a CRLF file,
+    # a paragraph break being \r\n\r\n, so the priority order collapsed to
+    # breaking at any line end and a page of headings came apart
+    # mid-section.
+    from services.rag_service import parse_file, split_text
+
+    lf = split_text(parse_file("notes.txt", HEADINGS.encode()), 90, 10)
+    crlf = split_text(
+        parse_file("notes.txt", HEADINGS.replace("\n", "\r\n").encode()), 90, 10
+    )
+
+    assert crlf == lf
+
+
+def test_a_carriage_return_does_not_reach_the_text():
+    # It went into the embedding and into the context handed to the model.
+    from services.rag_service import parse_file
+
+    text = parse_file("notes.txt", b"A line\r\nAnother line\rAnd an old Mac one")
+
+    assert "\r" not in text
+    assert text == "A line\nAnother line\nAnd an old Mac one"

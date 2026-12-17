@@ -545,6 +545,14 @@ def parse_file(filename: str, file_bytes: bytes) -> str:
         # Raised as ValueError so the route answers 422 rather than 500.
         raise ValueError(f"Could not read '{filename}': {e}") from e
 
+    # Windows editors write .txt and .md with CRLF, and a PDF reader hands
+    # back CR of its own. Every separator the splitter prefers is then never
+    # found, a paragraph break being \r\n\r\n rather than \n\n, so the
+    # whole order collapses to breaking at any line end: a page of headings
+    # came apart mid-section. The carriage returns also went into the
+    # embedding and into the context the model was given.
+    text = text.replace("\r\n", "\n").replace("\r", "\n")
+
     # The caller used to be told only "Could not extract text from document.",
     # which names neither the file nor the reason. A PDF of scanned pages is
     # the common case and reads as perfectly valid to whoever uploaded it.
