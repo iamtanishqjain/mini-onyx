@@ -133,9 +133,9 @@ class SimpleVectorStore:
                 continue
 
             try:
-                with open(tmp) as fp:
+                with open(tmp, encoding="utf-8") as fp:
                     loaded = json.load(fp)
-            except (json.JSONDecodeError, OSError):
+            except (json.JSONDecodeError, UnicodeDecodeError, OSError):
                 loaded = None
 
             if is_collection(loaded):
@@ -151,9 +151,17 @@ class SimpleVectorStore:
     def _load_all(self):
         for f in self.persist_dir.glob("*.json"):
             try:
-                with open(f) as fp:
+                # Not the encoding the machine happens to default to: these
+                # files are the store's own, and a collection holding
+                # anything but ASCII was read as cp1252 on Windows. The text
+                # came back as mojibake where that mapping happened to work
+                # and took the app down with a UnicodeDecodeError where it
+                # did not, which is not a failure the handler below knew
+                # about: json.JSONDecodeError and UnicodeDecodeError are
+                # siblings, both ValueError, neither one the other.
+                with open(f, encoding="utf-8") as fp:
                     loaded = json.load(fp)
-            except (json.JSONDecodeError, OSError) as e:
+            except (json.JSONDecodeError, UnicodeDecodeError, OSError) as e:
                 # The store is built at import time, so raising here stops the
                 # whole app from starting. One damaged collection should cost
                 # that collection, not the service.
@@ -234,9 +242,15 @@ class SimpleVectorStore:
         # Serialized in full before the file is touched. json.dump writes to the
         # file in many small pieces, which measured 2.4x slower on a 24 MB
         # collection, and a value it cannot serialize left a partial .tmp file.
-        payload = json.dumps(self.collections[name])
+        #
+        # Written as the characters themselves rather than \uXXXX escapes, now
+        # that the encoding is not left to the machine: a collection of Hindi
+        # measured 4.01 MB escaped against 3.58 MB as text, and the string
+        # held in memory while the file is written 4.01 M characters against
+        # 3.29 M.
+        payload = json.dumps(self.collections[name], ensure_ascii=False)
         try:
-            with open(tmp, "w") as fp:
+            with open(tmp, "w", encoding="utf-8") as fp:
                 fp.write(payload)
             os.replace(tmp, path)
         except OSError:

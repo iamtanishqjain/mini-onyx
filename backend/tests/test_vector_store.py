@@ -840,3 +840,56 @@ def test_a_collection_whose_file_will_not_go_stays_in_the_listing(tmp_path, monk
 
     assert "docs" in store.collections
     assert (tmp_path / "docs.json").exists()
+
+
+RUSSIAN = "Привет, это документ о поиске"
+
+
+def test_a_collection_holding_more_than_ascii_loads(tmp_path):
+    # Read as cp1252 on Windows, this file took the whole app down at
+    # startup: the store is built while the module is imported, and a
+    # UnicodeDecodeError is not one of the failures the loader catches.
+    (tmp_path / "russian.json").write_bytes(
+        json.dumps(
+            [{"id": "1", "embedding": [1.0], "norm": 1.0, "document": RUSSIAN}],
+            ensure_ascii=False,
+        ).encode("utf-8")
+    )
+
+    store = SimpleVectorStore(str(tmp_path))
+
+    assert store.collections["russian"][0]["document"] == RUSSIAN
+
+
+def test_a_collection_that_is_not_utf8_costs_only_itself(tmp_path):
+    # The promise the loader makes for a damaged file, kept for a file in
+    # the wrong encoding too rather than ending the process.
+    (tmp_path / "good.json").write_text(json.dumps([{"id": "1", "document": "hi"}]))
+    (tmp_path / "latin1.json").write_bytes(
+        json.dumps([{"id": "1", "document": "café"}], ensure_ascii=False).encode(
+            "latin-1"
+        )
+    )
+
+    store = SimpleVectorStore(str(tmp_path))
+
+    assert "good" in store.collections
+    assert store.unloaded() == {"latin1"}
+
+
+def test_text_survives_a_trip_through_the_file(tmp_path):
+    store = SimpleVectorStore(str(tmp_path))
+    store.add(
+        name="docs",
+        ids=["1"],
+        embeddings=[[1.0, 0.0]],
+        documents=[RUSSIAN],
+        metadatas=[{"source": "заметки.txt"}],
+    )
+
+    written = (tmp_path / "docs.json").read_bytes().decode("utf-8")
+    reopened = SimpleVectorStore(str(tmp_path))
+
+    assert RUSSIAN in written, "stored as characters, not as escapes"
+    assert reopened.collections["docs"][0]["document"] == RUSSIAN
+    assert reopened.collections["docs"][0]["metadata"]["source"] == "заметки.txt"
