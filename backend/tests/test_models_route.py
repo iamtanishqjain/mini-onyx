@@ -133,3 +133,36 @@ async def test_a_null_model_list_is_treated_as_empty(monkeypatch):
     )
 
     assert await ollama_service.list_models() == []
+
+
+def test_a_listing_that_outran_the_timeout_is_a_504(monkeypatch):
+    # Ollama was reached and took the request, so this is not the 503 a
+    # refused connection gets, the way the chat and RAG routes read it.
+    def too_slow(request):
+        raise httpx.ReadTimeout("timed out", request=request)
+
+    original = httpx.AsyncClient
+    monkeypatch.setattr(
+        httpx,
+        "AsyncClient",
+        lambda *a, **k: original(*a, **{**k, "transport": httpx.MockTransport(too_slow)}),
+    )
+
+    response = client.get("/models/")
+
+    assert response.status_code == 504
+    assert "did not finish within the timeout" in response.json()["detail"]
+
+
+def test_a_connect_timeout_to_the_listing_is_still_a_503(monkeypatch):
+    def no_answer(request):
+        raise httpx.ConnectTimeout("timed out", request=request)
+
+    original = httpx.AsyncClient
+    monkeypatch.setattr(
+        httpx,
+        "AsyncClient",
+        lambda *a, **k: original(*a, **{**k, "transport": httpx.MockTransport(no_answer)}),
+    )
+
+    assert client.get("/models/").status_code == 503
