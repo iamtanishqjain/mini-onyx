@@ -4,7 +4,13 @@ from fastapi import APIRouter, HTTPException
 from fastapi.responses import StreamingResponse
 
 from app.core.config import settings
-from app.core.openapi import refused, too_large, unprocessable, unreachable
+from app.core.openapi import (
+    refused,
+    timed_out,
+    too_large,
+    unprocessable,
+    unreachable,
+)
 from app.core.upstream import upstream_failure
 from schemas.schemas import ChatRequest, ChatResponse
 from services.ollama_service import ollama_service
@@ -116,6 +122,7 @@ async def prepare_messages(request: ChatRequest):
         500: {"description": "Retrieval failed before the stream could start."},
         502: refused(),
         503: unreachable(),
+        504: timed_out(),
     },
 )
 async def chat_stream(request: ChatRequest):
@@ -182,6 +189,7 @@ async def chat_stream(request: ChatRequest):
         500: {"description": "Retrieval or the model call failed."},
         502: refused(),
         503: unreachable(),
+        504: timed_out(),
     },
 )
 async def chat(request: ChatRequest):

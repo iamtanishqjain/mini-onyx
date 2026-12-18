@@ -4,7 +4,13 @@ from fastapi import APIRouter, Form, HTTPException, UploadFile
 from pydantic import Field
 
 from app.core.config import settings
-from app.core.openapi import refused, too_large, unprocessable, unreachable
+from app.core.openapi import (
+    refused,
+    timed_out,
+    too_large,
+    unprocessable,
+    unreachable,
+)
 from app.core.upstream import upstream_failure
 from schemas.schemas import (
     CollectionInfo,
@@ -52,6 +58,7 @@ class IngestForm(StrictModel):
         500: {"description": "Embedding or storing the document failed."},
         502: refused(),
         503: unreachable(),
+        504: timed_out(),
     },
 )
 async def ingest_document(form: Annotated[IngestForm, Form()]):
@@ -126,6 +133,7 @@ async def ingest_document(form: Annotated[IngestForm, Form()]):
         500: {"description": "The search failed."},
         502: refused(),
         503: unreachable(),
+        504: timed_out(),
     },
 )
 async def query_documents(request: QueryRequest):

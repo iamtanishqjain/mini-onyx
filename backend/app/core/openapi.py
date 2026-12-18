@@ -45,3 +45,13 @@ def refused() -> dict:
             "not been pulled looks like. Its own message is passed through."
         )
     }
+
+
+def timed_out() -> dict:
+    """The 504 for a call Ollama accepted and did not finish in time."""
+    return {
+        "description": (
+            "Ollama took the request and did not answer within the timeout. "
+            "Reported apart from 503, which means it was not reached at all."
+        )
+    }

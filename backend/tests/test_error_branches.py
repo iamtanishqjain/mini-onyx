@@ -219,3 +219,40 @@ def test_an_ollama_that_refuses_the_call_answers_502(
 
     assert response.status_code == 502
     assert "try pulling it first" in response.json()["detail"]
+
+
+@pytest.mark.parametrize("call", CALLS.values(), ids=CALLS)
+def test_a_generation_that_outran_the_timeout_answers_504(
+    monkeypatch, call, a_collection_named_docs
+):
+    # It read as "Could not reach Ollama", which sends whoever asked to look
+    # at their networking while Ollama is sitting there generating. The
+    # streaming endpoint has no such ceiling on an answer: its timeout
+    # applies between tokens, so only the whole-answer calls hit this.
+    import httpx
+
+    def too_slow(request):
+        raise httpx.ReadTimeout("timed out", request=request)
+
+    point_at_ollama(monkeypatch, too_slow)
+
+    response = call()
+
+    assert response.status_code == 504
+    assert "did not finish within the timeout" in response.json()["detail"]
+
+
+@pytest.mark.parametrize("call", CALLS.values(), ids=CALLS)
+def test_a_connect_timeout_is_still_unreachable(
+    monkeypatch, call, a_collection_named_docs
+):
+    # Nothing accepted the connection, so this one is not 504: it is the
+    # same as a refused connection.
+    import httpx
+
+    def no_answer(request):
+        raise httpx.ConnectTimeout("timed out", request=request)
+
+    point_at_ollama(monkeypatch, no_answer)
+
+    assert call().status_code == 503

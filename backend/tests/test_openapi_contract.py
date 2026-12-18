@@ -67,7 +67,11 @@ def rebuilt_main():
         ("post", "/chat/", "502"),
         ("post", "/chat/", "503"),
         ("post", "/chat/stream", "502"),
-        ("post", "/chat/stream", "503")
+        ("post", "/chat/stream", "503"),
+        ("post", "/rag/ingest", "504"),  # Ollama took it and did not finish
+        ("post", "/rag/query", "504"),
+        ("post", "/chat/", "504"),
+        ("post", "/chat/stream", "504")
     ],
 )
 def test_the_error_statuses_are_documented(spec, method, path, status):
