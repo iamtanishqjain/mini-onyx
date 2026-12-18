@@ -893,3 +893,43 @@ def test_text_survives_a_trip_through_the_file(tmp_path):
     assert RUSSIAN in written, "stored as characters, not as escapes"
     assert reopened.collections["docs"][0]["document"] == RUSSIAN
     assert reopened.collections["docs"][0]["metadata"]["source"] == "заметки.txt"
+
+
+def test_a_file_that_did_not_load_stays_put_when_the_save_fails(tmp_path, monkeypatch):
+    # Set aside before the write, a save that then failed took the file out
+    # of the store and the name out of the unloaded report: /health read ok
+    # for a collection still sitting there, under a name nothing mentions.
+    cut = truncated_collection(tmp_path)
+    store = SimpleVectorStore(str(tmp_path))
+    assert store.unloaded() == {"docs"}
+    refuse_to_write(monkeypatch)
+
+    with pytest.raises(OSError):
+        store.add(
+            name="docs",
+            ids=["1"],
+            embeddings=[[1.0, 0.0]],
+            documents=["a fresh chunk"],
+            metadatas=[{"source": "a.txt"}],
+        )
+
+    assert store.unloaded() == {"docs"}
+    assert (tmp_path / "docs.json").read_text(encoding="utf-8") == cut
+    assert not (tmp_path / "docs.json.unloaded").exists()
+
+
+def test_a_file_that_did_not_load_is_still_set_aside_by_a_save_that_works(tmp_path):
+    cut = truncated_collection(tmp_path)
+    store = SimpleVectorStore(str(tmp_path))
+
+    store.add(
+        name="docs",
+        ids=["1"],
+        embeddings=[[1.0, 0.0]],
+        documents=["a fresh chunk"],
+        metadatas=[{"source": "a.txt"}],
+    )
+
+    assert store.unloaded() == set()
+    assert (tmp_path / "docs.json.unloaded").read_text(encoding="utf-8") == cut
+    assert len(store.collections["docs"]) == 1

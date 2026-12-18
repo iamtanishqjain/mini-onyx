@@ -198,9 +198,9 @@ class SimpleVectorStore:
 
     def _set_aside(self, name: str):
         """Keep a file that did not load, rather than saving over it."""
-        self._unloaded.discard(name)
         path = self._collection_path(name)
         if not path.exists():
+            self._unloaded.discard(name)
             return
         kept = path.with_suffix(".json.unloaded")
         n = 1
@@ -208,6 +208,10 @@ class SimpleVectorStore:
             kept = path.with_suffix(f".json.unloaded.{n}")
             n += 1
         os.replace(path, kept)
+        # Only once the file has actually moved. Discarded first, a rename
+        # that failed left the name out of the report while its file sat
+        # there unread.
+        self._unloaded.discard(name)
         logger.warning(
             "%s did not load at startup, so it has been kept as %s rather than "
             "written over", path.name, kept.name,
@@ -232,8 +236,6 @@ class SimpleVectorStore:
             raise
 
     def _save(self, name: str):
-        if name in self._unloaded:
-            self._set_aside(name)
         # Write beside the target and rename, so an interrupted save leaves the
         # previous collection intact rather than a half-written file. os.replace
         # is atomic on both POSIX and Windows.
@@ -252,6 +254,13 @@ class SimpleVectorStore:
         try:
             with open(tmp, "w", encoding="utf-8") as fp:
                 fp.write(payload)
+            # Moved out of the way only once there is something to put in its
+            # place. Set aside first, a write that then failed took the file
+            # out of the store and the name out of the unloaded report, so
+            # /health read ok for a collection still sitting there under
+            # another name.
+            if name in self._unloaded:
+                self._set_aside(name)
             os.replace(tmp, path)
         except OSError:
             # A complete .json.tmp with no collection beside it is recovered
